@@ -117,6 +117,59 @@ final class TripsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tab-Trips"].waitForExistence(timeout: 20))
     }
 
+    @MainActor
+    func testRefundingAPaidTripPlanItemUpdatesPendingRefundsAndTripLedger() {
+        let app = launchApp()
+        selectTab(app, "Trips")
+        newTrip(app, name: "Goa weekend")
+        app.descendants(matching: .any)["tripRow"].firstMatch.tap()
+
+        app.buttons["Plan"].tap()
+        let addPlan = app.buttons["addPlanItemButton"]
+        XCTAssertTrue(addPlan.waitForExistence(timeout: 20))
+        addPlan.tap()
+        type(app.textFields["planItemNameField"], "Jacket")
+        type(app.textFields["planItemAmountField"], "2500")
+        app.buttons["savePlanItemButton"].tap()
+
+        let toggle = app.buttons["planPaidToggle"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 20))
+        toggle.tap()
+        let confirmPaid = app.buttons["confirmPlanPaidButton"]
+        XCTAssertTrue(confirmPaid.waitForExistence(timeout: 20))
+        confirmPaid.tap()
+
+        app.staticTexts["Jacket"].tap()
+        let mark = app.buttons["markTripRefundableButton"]
+        XCTAssertTrue(mark.waitForExistence(timeout: 20))
+        mark.tap()
+        app.buttons["savePlanItemButton"].tap()
+
+        selectTab(app, "Activity")
+        let badge = app.staticTexts["pendingRefundsTileBadge"]
+        XCTAssertTrue(badge.waitForExistence(timeout: 20))
+        XCTAssertEqual(badge.label, "1")
+        app.buttons["pendingRefundsTile"].tap()
+
+        let pendingRow = app.staticTexts["Goa weekend · Jacket"]
+        XCTAssertTrue(pendingRow.waitForExistence(timeout: 20))
+        pendingRow.tap()
+        type(app.textFields["tripReceivedField"], "2000")
+        let done = app.descendants(matching: .any)["keyboardDoneButton"]
+        if done.waitForExistence(timeout: 5) { done.tap() }
+        app.buttons["recordTripReceivedButton"].tap()
+        app.buttons["doneButton"].tap()
+
+        goBack(app)
+        selectTab(app, "Trips")
+        let row = app.descendants(matching: .any)["tripRow"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        row.tap()
+        XCTAssertTrue(app.staticTexts["tripMyExpenses"].waitForExistence(timeout: 20))
+        XCTAssertEqual(app.staticTexts["tripMyExpenses"].label, "₹500.00")
+        XCTAssertEqual(app.staticTexts["tripLedgerAmount"].label, "₹500.00")
+    }
+
     // MARK: helpers
 
     @MainActor

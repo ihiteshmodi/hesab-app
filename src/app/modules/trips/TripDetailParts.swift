@@ -137,6 +137,7 @@ struct TripExpenseRefundSection: View {
     let expense: TripExpense
     @Binding var errorMessage: String?
     @State private var receivedText = ""
+    @FocusState private var focused: Bool
 
     private var footerText: String? {
         guard trip.currency != nil, expense.refund != .notRefundable else { return nil }
@@ -170,6 +171,12 @@ struct TripExpenseRefundSection: View {
                     .accessibilityIdentifier("undoTripSettlementButton")
             }
         }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { focused = false }.accessibilityIdentifier("keyboardDoneButton")
+            }
+        }
     }
 
     private var receivedField: some View {
@@ -178,6 +185,7 @@ struct TripExpenseRefundSection: View {
             text: $receivedText
         )
         .keyboardType(.decimalPad)
+        .focused($focused)
         .rowPadding()
         .accessibilityIdentifier("tripReceivedField")
     }

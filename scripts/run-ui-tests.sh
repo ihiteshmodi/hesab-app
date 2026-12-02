@@ -33,6 +33,9 @@ cleanup() {
   fi
   xcrun simctl shutdown all >/dev/null 2>&1
   osascript -e 'tell application "Simulator" to quit' >/dev/null 2>&1
+  for pid in $(ps -axo pid=,comm= | awk '/xcodebuild|XCBBuildService|testmanagerd/ {print $1}'); do
+    kill "$pid" 2>/dev/null || true
+  done
   rm -f /tmp/hisaab-tour-enabled
 }
 trap cleanup EXIT
