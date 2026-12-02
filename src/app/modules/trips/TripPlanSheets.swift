@@ -20,6 +20,7 @@ struct TripPlanItemSheet: View {
     @State private var confirmingDelete = false
     @State private var addingPart = false
     @State private var editingPart: TripPlanPayment?
+    @State private var viewingPaidExpenseID: Int64?
     @State private var addingLeg = false
     @State private var editingLeg: TripLeg?
     @State private var errorMessage: String?
@@ -39,8 +40,9 @@ struct TripPlanItemSheet: View {
         _dueDate = State(initialValue: editing.dueDate?.instant() ?? Date())
     }
 
+    private var summary: TripSummary? { model.tripSummary(tripID) }
     private var item: TripPlanItem? { itemID.flatMap { model.tripPlanItem(tripID, $0) } }
-    private var trip: Trip? { model.tripSummary(tripID)?.trip }
+    private var trip: Trip? { summary?.trip }
 
     var body: some View {
         NavigationStack {
@@ -70,7 +72,10 @@ struct TripPlanItemSheet: View {
                         .accessibilityIdentifier("planItemNoteField")
                 }
                 if let item, let trip { details(item, trip) }
-                if let errorMessage { Text(errorMessage).foregroundStyle(Theme.red).padding(.horizontal, 18) }
+                if let errorMessage {
+                    Text(errorMessage).foregroundStyle(Theme.red).padding(.horizontal, 18)
+                        .accessibilityIdentifier("planItemError")
+                }
                 if itemID == nil {
                     Button("Save and Add Parts or Legs") { saveNew(keepOpen: true) }
                         .buttonStyle(GreyButtonStyle()).accessibilityIdentifier("saveAndAddDetailsButton")
@@ -89,6 +94,9 @@ struct TripPlanItemSheet: View {
             .sheet(isPresented: $choosingTag) { TagPickerSheet(model: model, selection: $tag) }
             .sheet(isPresented: $addingPart) { if let item { TripPartSheet(model: model, item: item, editing: nil) } }
             .sheet(item: $editingPart) { part in if let item { TripPartSheet(model: model, item: item, editing: part) } }
+            .sheet(item: $viewingPaidExpenseID) { expenseID in
+                TripExpenseDetailSheet(model: model, tripID: tripID, expenseID: expenseID)
+            }
             .sheet(isPresented: $addingLeg) { if let item { TripLegSheet(model: model, item: item, editing: nil) } }
             .sheet(item: $editingLeg) { leg in if let item { TripLegSheet(model: model, item: item, editing: leg) } }
             .confirmationDialog("Remove this from the plan?", isPresented: $confirmingDelete, titleVisibility: .visible) {
@@ -103,15 +111,27 @@ struct TripPlanItemSheet: View {
     }
 
     @ViewBuilder private func details(_ item: TripPlanItem, _ trip: Trip) -> some View {
+        if item.payments.isEmpty, let expenseID = item.paidExpenseID,
+           let paidExpense = summary?.expenses.first(where: { $0.id == expenseID }) {
+            TripExpenseRefundSection(model: model, trip: trip, expense: paidExpense, errorMessage: $errorMessage)
+        }
         CardGroup(header: "Paid in parts", footer: "An advance now and a balance later, each with its own due date. The parts make the total.") {
             ForEach(item.payments, id: \.id) { part in
-                Button { if !part.isPaid { editingPart = part } } label: {
+                let linked = part.paidExpenseID.flatMap { id in summary?.expenses.first { $0.id == id } }
+                Button {
+                    if let expenseID = part.paidExpenseID {
+                        viewingPaidExpenseID = expenseID
+                    } else {
+                        editingPart = part
+                    }
+                } label: {
                     CardRow(
                         title: part.label.isEmpty ? "Part" : part.label,
-                        subtitle: part.isPaid ? "Paid" : part.dueDate.map { "Due \($0.shortTitleWithYear)" } ?? "No date"
+                        subtitle: partSubtitle(part, linked: linked, trip: trip)
                     ) {
+                        if case .pending = linked?.refund { StatusPill(text: "Pending", tone: .orange) }
                         Text(model.tripText(part.amount, trip)).monospacedDigit()
-                        if part.isPaid { Image(systemName: "lock.fill").font(.footnote).foregroundStyle(Theme.secondary) }
+                        if part.isPaid { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
                     }
                 }
                 .buttonStyle(.plain)
@@ -127,6 +147,18 @@ struct TripPlanItemSheet: View {
             }
             Button { addingLeg = true } label: { Text("Add Leg").foregroundStyle(Theme.blue).rowPadding() }
                 .buttonStyle(.plain).accessibilityIdentifier("addLegButton")
+        }
+    }
+
+    private func partSubtitle(_ part: TripPlanPayment, linked: TripExpense?, trip: Trip) -> String {
+        guard part.isPaid else { return part.dueDate.map { "Due \($0.shortTitleWithYear)" } ?? "No date" }
+        guard let linked else { return "Paid" }
+        switch linked.refund {
+        case .notRefundable: return "Paid · tap for payment or refund"
+        case .pending: return "Refund pending"
+        case .settled:
+            let net = linked.netAmount(in: trip)
+            return net == .zero ? "Refunded" : "Paid · Net \(model.tripText(net, trip))"
         }
     }
 

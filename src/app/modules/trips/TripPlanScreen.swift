@@ -7,6 +7,7 @@ enum PlanEntry: Identifiable {
     case editItem(TripPlanItem)
     case pay(TripPlanItem)
     case payPart(TripPlanItem, TripPlanPayment)
+    case paidExpense(Int64)
     case editLeg(TripLeg)
 
     var id: String {
@@ -15,6 +16,7 @@ enum PlanEntry: Identifiable {
         case .editItem(let item): "edit-\(item.id)"
         case .pay(let item): "pay-\(item.id)"
         case .payPart(_, let part): "pay-part-\(part.id)"
+        case .paidExpense(let id): "paid-expense-\(id)"
         case .editLeg(let leg): "leg-\(leg.id)"
         }
     }
@@ -192,8 +194,28 @@ struct TripPlanPane: View {
         }
     }
 
+    private func paidExpense(_ id: Int64?) -> TripExpense? {
+        guard let id else { return nil }
+        return summary.expenses.first { $0.id == id }
+    }
+
+    private func paidStatus(_ expense: TripExpense?) -> (text: String, color: Color, pending: Bool) {
+        guard let expense else { return ("Paid", Theme.green, false) }
+        switch expense.refund {
+        case .notRefundable:
+            return ("Paid", Theme.green, false)
+        case .pending:
+            return ("Refund pending", .orange, true)
+        case .settled:
+            let net = expense.netAmount(in: trip)
+            return (net == .zero ? "Refunded" : "Paid · Net \(model.tripText(net, trip))", Theme.green, false)
+        }
+    }
+
     private func itemRow(_ item: TripPlanItem) -> some View {
-        HStack(spacing: 12) {
+        let linked = item.payments.isEmpty ? paidExpense(item.paidExpenseID) : nil
+        let status = item.isPaid && item.payments.isEmpty ? paidStatus(linked) : nil
+        return HStack(spacing: 12) {
             if !trip.isPlanning {
                 if item.payments.isEmpty {
                     tick(isPaid: item.isPaid) { tap(item) }
@@ -206,7 +228,9 @@ struct TripPlanPane: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.description)
-                        Text(subtitle(item)).font(.footnote).foregroundStyle(item.isPaid ? Theme.green : Theme.secondary)
+                        Text(subtitle(item, statusText: status?.text))
+                            .font(.footnote)
+                            .foregroundStyle(status?.color ?? (item.isPaid ? Theme.green : Theme.secondary))
                         if item.payments.isEmpty, !item.isPaid, let due = item.dueDate, !trip.isPlanning {
                             let label = dueText(due, windowDays: windowDays)
                             Text(label.text).font(.footnote).foregroundStyle(label.urgent ? Theme.red : Theme.secondary)
@@ -214,7 +238,10 @@ struct TripPlanPane: View {
                         if !item.note.isEmpty { Text(item.note).font(.footnote).foregroundStyle(Theme.secondary).lineLimit(2) }
                     }
                     Spacer()
-                    Text(model.tripText(item.amount, trip)).monospacedDigit()
+                    HStack(spacing: 6) {
+                        if status?.pending == true { StatusPill(text: "Pending", tone: .orange) }
+                        Text(model.tripText(item.amount, trip)).monospacedDigit()
+                    }
                 }
             }
             .buttonStyle(.plain)
@@ -222,22 +249,36 @@ struct TripPlanPane: View {
         .rowPadding()
     }
 
-    private func subtitle(_ item: TripPlanItem) -> String {
+    private func subtitle(_ item: TripPlanItem, statusText: String?) -> String {
         var parts: [String] = [item.categoryText, item.tag.isEmpty ? nil : item.tag].compactMap { $0 }
         if !item.legs.isEmpty { parts.append("\(item.legs.count) leg\(item.legs.count == 1 ? "" : "s")") }
-        parts.append(item.isPaid ? "Paid" : item.payments.isEmpty ? "Still to pay" : "\(model.tripText(item.pendingAmount, trip)) to pay")
+        if let statusText {
+            parts.append(statusText)
+        } else if !item.payments.isEmpty, item.payments.contains(where: { paidExpense($0.paidExpenseID)?.refund == .pending }) {
+            parts.append("Refund pending")
+        } else {
+            parts.append(item.isPaid ? "Paid" : item.payments.isEmpty ? "Still to pay" : "\(model.tripText(item.pendingAmount, trip)) to pay")
+        }
         return parts.joined(separator: " · ")
     }
 
     private func partRow(_ item: TripPlanItem, _ part: TripPlanPayment) -> some View {
-        HStack(spacing: 12) {
+        let linked = paidExpense(part.paidExpenseID)
+        let status = part.isPaid ? paidStatus(linked) : nil
+        return HStack(spacing: 12) {
             if !trip.isPlanning { tick(isPaid: part.isPaid) { tapPart(item, part) } }
-            Button { entry = .editItem(item) } label: {
+            Button {
+                if let expenseID = part.paidExpenseID {
+                    entry = .paidExpense(expenseID)
+                } else {
+                    entry = .editItem(item)
+                }
+            } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(part.label.isEmpty ? "Part" : part.label)
-                        if part.isPaid {
-                            Text("Paid").font(.footnote).foregroundStyle(Theme.green)
+                        if let status {
+                            Text(status.text).font(.footnote).foregroundStyle(status.color)
                         } else if let due = part.dueDate {
                             let label = dueText(due, windowDays: windowDays)
                             Text(label.text).font(.footnote).foregroundStyle(label.urgent && !trip.isPlanning ? Theme.red : Theme.secondary)
@@ -246,7 +287,10 @@ struct TripPlanPane: View {
                         }
                     }
                     Spacer()
-                    Text(model.tripText(part.amount, trip)).monospacedDigit().font(.system(size: 15.5))
+                    HStack(spacing: 6) {
+                        if status?.pending == true { StatusPill(text: "Pending", tone: .orange) }
+                        Text(model.tripText(part.amount, trip)).monospacedDigit().font(.system(size: 15.5))
+                    }
                 }
             }
             .buttonStyle(.plain)

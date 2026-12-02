@@ -87,6 +87,7 @@ struct TripDetailScreen: View {
                     case .editItem(let item): TripPlanItemSheet(model: model, tripID: tripID, editing: item)
                     case .pay(let item): TripPlanPaySheet(model: model, trip: summary.trip, item: item)
                     case .payPart(let item, let part): TripPlanPaySheet(model: model, trip: summary.trip, item: item, part: part)
+                    case .paidExpense(let expenseID): TripExpenseDetailSheet(model: model, tripID: tripID, expenseID: expenseID)
                     case .editLeg(let leg):
                         if let item = summary.plan.items.first(where: { $0.id == leg.itemID }) { TripLegSheet(model: model, item: item, editing: leg) }
                     }
@@ -156,9 +157,17 @@ struct TripDetailScreen: View {
                             Text(subtitle(expense, summary)).font(.footnote).foregroundStyle(Theme.secondary)
                         }
                         Spacer()
-                        VStack(alignment: .trailing) {
-                            Text(model.tripText(expense.amount, trip)).monospacedDigit()
-                            Text("my share \(model.tripText(expense.shares[.me] ?? .zero, trip))").font(.footnote).foregroundStyle(Theme.secondary)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            HStack(spacing: 0) {
+                                if case .pending = expense.refund { StatusPill(text: "Pending", tone: .orange) }
+                                Text(model.tripText(expense.amount, trip)).monospacedDigit().padding(.leading, 6)
+                            }
+                            if case .settled = expense.refund {
+                                Text("Net \(model.tripText(expense.netAmount(in: trip), trip))")
+                                    .font(.footnote).foregroundStyle(Theme.secondary)
+                            }
+                            Text("my share \(model.tripText(expense.netShares(in: trip)[.me] ?? .zero, trip))")
+                                .font(.footnote).foregroundStyle(Theme.secondary)
                         }
                     }
                     .rowPadding()

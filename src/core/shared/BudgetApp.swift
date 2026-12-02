@@ -140,6 +140,10 @@ public final class BudgetApp: Sendable {
     public let addTripExpense: AddTripExpense
     public let updateTripExpense: UpdateTripExpense
     public let deleteTripExpense: DeleteTripExpense
+    public let markTripExpenseRefundable: MarkTripExpenseRefundable
+    public let recordTripExpenseReceived: RecordTripExpenseReceived
+    public let undoTripExpenseSettlement: UndoTripExpenseSettlement
+    public let unmarkTripExpenseRefundable: UnmarkTripExpenseRefundable
     public let setTripReceipt: SetTripReceipt
     public let tripReceipt: GetTripReceipt
     public let recordTripSettlement: RecordTripSettlement
@@ -194,11 +198,11 @@ public final class BudgetApp: Sendable {
         recordReceived = RecordReceived(expenses: expenses)
         undoSettlement = UndoSettlement(expenses: expenses)
         unmarkRefundable = UnmarkRefundable(expenses: expenses)
-        pendingRefunds = GetPendingRefunds(expenses: expenses)
+        pendingRefunds = GetPendingRefunds(expenses: expenses, trips: tripStore)
         addIncome = AddIncome(income: income, clock: clock)
         updateIncome = UpdateIncome(income: income, clock: clock)
         deleteIncome = DeleteIncome(income: income)
-        monthBudget = GetMonthBudget(expenses: expenses, income: income, repayments: borrowingBook, settings: settingsBook, clock: clock)
+        monthBudget = GetMonthBudget(expenses: expenses, income: income, repayments: borrowingBook, settings: settingsBook, trips: tripStore, clock: clock)
         let cardBook = CardRepository(database: database)
         addCard = AddCard(cards: cardBook)
         updateCard = UpdateCard(cards: cardBook)
@@ -323,6 +327,10 @@ public final class BudgetApp: Sendable {
         addTripExpense = AddTripExpense(saver: tripSaver)
         updateTripExpense = UpdateTripExpense(saver: tripSaver)
         deleteTripExpense = DeleteTripExpense(store: tripStore)
+        markTripExpenseRefundable = MarkTripExpenseRefundable(store: tripStore)
+        recordTripExpenseReceived = RecordTripExpenseReceived(store: tripStore)
+        undoTripExpenseSettlement = UndoTripExpenseSettlement(store: tripStore)
+        unmarkTripExpenseRefundable = UnmarkTripExpenseRefundable(store: tripStore)
         setTripReceipt = SetTripReceipt(trips: tripBook)
         tripReceipt = GetTripReceipt(trips: tripBook)
         recordTripSettlement = RecordTripSettlement(store: tripStore)

@@ -33,6 +33,7 @@ let testExclusions = [
     "networth/portfolio/net-worth-history.feature",
     "trips/trips/trips.feature",
     "trips/trips/trip-planner.feature",
+    "trips/trips/trip-refunds.feature",
 ]
 
 let package = Package(

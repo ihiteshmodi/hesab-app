@@ -377,13 +377,20 @@ final class TripRepository: Sendable {
                 for share in shares where (share["trip_expense_id"] as Int64) == id {
                     mine[Participant(stored: share["participant_id"])] = Money(paise: share["amount_paise"])
                 }
+                let refundState: String = row["refund_state"] ?? "none"
+                let receivedPaise: Int = row["received_paise"] ?? 0
+                let refund: RefundState = switch refundState {
+                case "pending": .pending
+                case "settled": .settled(received: Money(paise: receivedPaise))
+                default: .notRefundable
+                }
                 return TripExpense(
                     id: id, tripID: tripID, description: row["description"], date: try CalendarDate(isoString: row["date"]),
                     amount: Money(paise: row["amount_paise"]), paidBy: Participant(stored: row["paid_by"]),
                     paidWith: ExpensePayment(rawValue: row["paid_with"]) ?? .bank, shares: mine,
                     paidInHome: (row["paid_in_home_paise"] as Int?).map { Money(paise: $0) },
                     tag: row["tag"], category: row["category"], subCategory: row["sub_category"], note: row["note"],
-                    hasReceipt: withReceipt.contains(id)
+                    hasReceipt: withReceipt.contains(id), refund: refund
                 )
             }
         }
@@ -439,6 +446,21 @@ final class TripRepository: Sendable {
 
     func deleteExpense(_ id: Int64) throws {
         try database.writer.write { db in try db.execute(sql: "DELETE FROM trip_expense WHERE id = ?", arguments: [id]) }
+    }
+
+    func setExpenseRefund(_ id: Int64, _ refund: RefundState) throws {
+        let (state, receivedPaise): (String, Int) = switch refund {
+        case .notRefundable: ("none", 0)
+        case .pending: ("pending", 0)
+        case .settled(let received): ("settled", received.paise)
+        }
+        try database.writer.write { db in
+            try db.execute(
+                sql: "UPDATE trip_expense SET refund_state = ?, received_paise = ? WHERE id = ?",
+                arguments: [state, receivedPaise, id]
+            )
+            guard db.changesCount > 0 else { throw TripError.notFound(id) }
+        }
     }
 
     func receipt(of expenseID: Int64) throws -> Data? {

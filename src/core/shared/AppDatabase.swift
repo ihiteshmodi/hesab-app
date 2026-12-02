@@ -478,6 +478,13 @@ public final class AppDatabase: Sendable {
             }
         }
 
+        migrator.registerMigration("v28-trip-refunds") { db in
+            try db.alter(table: "trip_expense") { table in
+                table.add(column: "refund_state", .text).notNull().defaults(to: "none")
+                table.add(column: "received_paise", .integer).notNull().defaults(to: 0)
+            }
+        }
+
         return migrator
     }
 }

@@ -448,6 +448,15 @@ final class BudgetViewModel {
         return run { try app.recordReceived(id, amount) }
     }
 
+    func markTripExpenseRefundable(_ id: Int64) -> String? { run { try app.markTripExpenseRefundable(id) } }
+    func undoTripExpenseSettlement(_ id: Int64) -> String? { run { try app.undoTripExpenseSettlement(id) } }
+    func unmarkTripExpenseRefundable(_ id: Int64) -> String? { run { try app.unmarkTripExpenseRefundable(id) } }
+
+    func recordTripExpenseReceived(_ id: Int64, amountText: String) -> String? {
+        guard let amount = MoneyInput.parse(amountText) else { return "Enter an amount of 0 or more" }
+        return run { try app.recordTripExpenseReceived(id, amount) }
+    }
+
     func addLedger(name: String, countsTowardsNetWorth: Bool) -> String? {
         run { try app.addLedger(NewLedger(name: name, countsTowardsNetWorth: countsTowardsNetWorth)) }
     }

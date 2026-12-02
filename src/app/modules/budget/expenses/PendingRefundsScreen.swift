@@ -1,14 +1,26 @@
 import HisaabCore
 import SwiftUI
 
+private enum OpenedPendingRefund: Identifiable {
+    case expense(Int64)
+    case tripExpense(tripID: Int64, expenseID: Int64)
+
+    var id: String {
+        switch self {
+        case .expense(let id): "expense-\(id)"
+        case .tripExpense(let tripID, let expenseID): "trip-\(tripID)-\(expenseID)"
+        }
+    }
+}
+
 struct PendingRefundsScreen: View {
     let model: BudgetViewModel
-    @State private var openedExpense: Int64?
+    @State private var opened: OpenedPendingRefund?
 
     var body: some View {
         CardScreen {
             if let pending = model.pendingRefunds {
-                if pending.expenses.isEmpty {
+                if pending.items.isEmpty {
                     CardPanel {
                         Text("Nothing pending. Refunds you are waiting for appear here.")
                             .foregroundStyle(Theme.secondary)
@@ -20,10 +32,10 @@ struct PendingRefundsScreen: View {
                         }
                     }
                     CardGroup {
-                        ForEach(pending.expenses, id: \.id) { expense in
-                            Button { openedExpense = expense.id } label: {
-                                CardRow(title: expense.description, subtitle: expense.date.shortTitle) {
-                                    Text(IndianMoneyFormat.string(expense.amount)).monospacedDigit()
+                        ForEach(Array(pending.items.enumerated()), id: \.offset) { _, item in
+                            Button { open(item.target) } label: {
+                                CardRow(title: item.title, subtitle: item.date.shortTitle) {
+                                    Text(IndianMoneyFormat.string(item.amountHome)).monospacedDigit()
                                 }
                             }
                             .buttonStyle(.plain)
@@ -33,8 +45,20 @@ struct PendingRefundsScreen: View {
             }
         }
         .cardNavigation("Pending Refunds")
-        .sheet(item: $openedExpense) { id in
-            ExpenseDetailSheet(model: model, expenseID: id)
+        .sheet(item: $opened) { target in
+            switch target {
+            case .expense(let id):
+                ExpenseDetailSheet(model: model, expenseID: id)
+            case .tripExpense(let tripID, let expenseID):
+                TripExpenseDetailSheet(model: model, tripID: tripID, expenseID: expenseID)
+            }
+        }
+    }
+
+    private func open(_ target: PendingRefundItem.Target) {
+        switch target {
+        case .expense(let id): opened = .expense(id)
+        case .tripExpense(let tripID, let expenseID): opened = .tripExpense(tripID: tripID, expenseID: expenseID)
         }
     }
 }

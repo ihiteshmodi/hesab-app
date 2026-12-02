@@ -9,6 +9,7 @@ struct TripExpenseDetailScreen: View {
     let expenseID: Int64
     let onEdit: (TripExpense) -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var errorMessage: String?
 
     var body: some View {
         if let summary = model.tripSummary(tripID), let expense = summary.expenses.first(where: { $0.id == expenseID }) {
@@ -16,23 +17,31 @@ struct TripExpenseDetailScreen: View {
             CardScreen {
                 CardPanel {
                     VStack(alignment: .leading, spacing: 4) {
-                        CardCaption(expense.paidBy == .me ? "Paid by me" : "Paid by \(name(expense.paidBy, summary))")
+                        HStack {
+                            CardCaption(expense.paidBy == .me ? "Paid by me" : "Paid by \(name(expense.paidBy, summary))")
+                            Spacer()
+                            if case .pending = expense.refund { StatusPill(text: "Pending", tone: .orange) }
+                        }
                         Text(model.tripText(expense.amount, trip)).font(.title.bold()).monospacedDigit()
+                        if case .settled = expense.refund {
+                            Text("Costs now \(model.tripText(expense.netAmount(in: trip), trip))")
+                                .foregroundStyle(Theme.secondary)
+                        }
                         if let charge = expense.paidInHome {
                             Text("card charged \(IndianMoneyFormat.string(charge))").foregroundStyle(Theme.secondary)
                         } else if trip.currency != nil {
-                            Text(expense.paidWith == .cash ? "paid in cash" : "≈ \(IndianMoneyFormat.string(TripValue.home(expense.amount, trip)))")
+                            Text(expense.paidWith == .cash ? "paid in cash" : "≈ \(IndianMoneyFormat.string(expense.grossHome(in: trip)))")
                                 .foregroundStyle(Theme.secondary)
                         }
                     }
-                    Chart(shares(expense), id: \.who) { item in
-                        BarMark(x: .value("Share", item.paise)).foregroundStyle(by: .value("Person", item.name))
+                    Chart(shares(expense, trip: trip), id: \.who) { item in
+                        BarMark(x: .value("Share", max(item.paise, 0))).foregroundStyle(by: .value("Person", item.name))
                     }
                     .chartXAxis(.hidden)
                     .frame(height: 36)
                 }
                 CardGroup(header: "Who owes what") {
-                    ForEach(shares(expense), id: \.who) { item in
+                    ForEach(shares(expense, trip: trip), id: \.who) { item in
                         CardRow(title: item.name) {
                             VStack(alignment: .trailing) {
                                 Text(model.tripText(Money(paise: item.paise), trip)).monospacedDigit()
@@ -55,6 +64,11 @@ struct TripExpenseDetailScreen: View {
                         if !expense.note.isEmpty { Text(expense.note).rowPadding() }
                     }
                 }
+                TripExpenseRefundSection(model: model, trip: trip, expense: expense, errorMessage: $errorMessage)
+                if let errorMessage {
+                    Text(errorMessage).foregroundStyle(Theme.red).padding(.horizontal, 18)
+                        .accessibilityIdentifier("tripDetailError")
+                }
                 if expense.hasReceipt, let data = model.tripReceipt(expense.id), let image = UIImage(data: data) {
                     CardGroup(header: "Receipt") {
                         Image(uiImage: image).resizable().scaledToFit().accessibilityIdentifier("receiptImage")
@@ -68,15 +82,15 @@ struct TripExpenseDetailScreen: View {
                 }
             }
         } else {
-            Text("That expense no longer exists.").foregroundStyle(Theme.secondary)
+            Color.clear.frame(height: 1).onAppear { dismiss() }
         }
     }
 
     private struct ShareItem { let who: Participant; let name: String; let paise: Int }
 
-    private func shares(_ expense: TripExpense) -> [ShareItem] {
+    private func shares(_ expense: TripExpense, trip: Trip) -> [ShareItem] {
         guard let summary = model.tripSummary(tripID) else { return [] }
-        return expense.shares.map { ShareItem(who: $0.key, name: name($0.key, summary), paise: $0.value.paise) }
+        return expense.netShares(in: trip).map { ShareItem(who: $0.key, name: name($0.key, summary), paise: $0.value.paise) }
             .sorted { $0.who.hashValue < $1.who.hashValue }
             .sorted { ($0.name == "Me" ? 0 : 1, $0.name) < ($1.name == "Me" ? 0 : 1, $1.name) }
     }
@@ -89,13 +103,109 @@ struct TripExpenseDetailScreen: View {
     }
 }
 
+/// Sheet wrapper so Pending Refunds and paid Plan parts can open any trip expense directly.
+struct TripExpenseDetailSheet: View {
+    let model: BudgetViewModel
+    let tripID: Int64
+    let expenseID: Int64
+    @Environment(\.dismiss) private var dismiss
+    @State private var editing: TripExpense?
+
+    var body: some View {
+        NavigationStack {
+            TripExpenseDetailScreen(model: model, tripID: tripID, expenseID: expenseID) { editing = $0 }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { dismiss() }.accessibilityIdentifier("doneButton")
+                    }
+                }
+        }
+        .sheet(item: $editing) { expense in
+            if let summary = model.tripSummary(tripID) {
+                TripExpenseSheet(model: model, summary: summary, editing: expense) {}
+            }
+        }
+    }
+}
+
+extension TripExpense: @retroactive Identifiable {}
+
+/// Shared refund controls for a trip expense, used on the Trip Expense page and inside paid Plan items.
+struct TripExpenseRefundSection: View {
+    let model: BudgetViewModel
+    let trip: Trip
+    let expense: TripExpense
+    @Binding var errorMessage: String?
+    @State private var receivedText = ""
+
+    private var footerText: String? {
+        guard trip.currency != nil, expense.refund != .notRefundable else { return nil }
+        return "Enter what came back in \(model.preferences.homeCurrency), matching your card or bank statement."
+    }
+
+    var body: some View {
+        CardGroup(header: "Refund", footer: footerText) {
+            switch expense.refund {
+            case .notRefundable:
+                action("Mark as Refundable") { errorMessage = model.markTripExpenseRefundable(expense.id) }
+                    .accessibilityIdentifier("markTripRefundableButton")
+            case .pending:
+                if trip.currency != nil {
+                    CardRow(title: "Expected back", titleColor: Theme.secondary) {
+                        Text(IndianMoneyFormat.string(expense.grossHome(in: trip))).monospacedDigit()
+                    }
+                }
+                receivedField
+                action("Record Received") { record() }
+                    .accessibilityIdentifier("recordTripReceivedButton")
+                action("Unmark as Refundable") { errorMessage = model.unmarkTripExpenseRefundable(expense.id) }
+                    .accessibilityIdentifier("unmarkTripRefundableButton")
+            case .settled(let received):
+                CardRow(title: "Received", titleColor: Theme.secondary) {
+                    Text(IndianMoneyFormat.string(received)).monospacedDigit()
+                }
+                receivedField
+                action("Change Received Amount") { record() }
+                action("Undo Settlement") { errorMessage = model.undoTripExpenseSettlement(expense.id) }
+                    .accessibilityIdentifier("undoTripSettlementButton")
+            }
+        }
+    }
+
+    private var receivedField: some View {
+        TextField(
+            trip.currency == nil ? "Amount received" : "Amount received (\(model.preferences.homeCurrency))",
+            text: $receivedText
+        )
+        .keyboardType(.decimalPad)
+        .rowPadding()
+        .accessibilityIdentifier("tripReceivedField")
+    }
+
+    private func record() {
+        errorMessage = model.recordTripExpenseReceived(expense.id, amountText: receivedText)
+        if errorMessage == nil { receivedText = "" }
+    }
+
+    private func action(_ title: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) { Text(title).foregroundStyle(Theme.blue).rowPadding() }
+            .buttonStyle(.plain)
+    }
+}
+
 /// What a trip-currency amount is worth in rupees at the trip rate, or at the expense's own card charge.
 enum TripValue {
     static func home(_ money: Money, _ trip: Trip, charge expense: TripExpense? = nil) -> Money {
         guard let rate = trip.rate else { return money }
         var exact: Decimal
-        if let expense, let paid = expense.paidInHome, expense.amount > .zero {
-            exact = Decimal(money.paise) * Decimal(paid.paise) / Decimal(expense.amount.paise)
+        if let expense {
+            let currentAmount = expense.netAmount(in: trip)
+            let currentHome = expense.netHome(in: trip)
+            if currentAmount > .zero {
+                exact = Decimal(money.paise) * Decimal(currentHome.paise) / Decimal(currentAmount.paise)
+            } else {
+                exact = 0
+            }
         } else {
             exact = Decimal(money.paise) * rate
         }

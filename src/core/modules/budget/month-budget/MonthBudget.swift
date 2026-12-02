@@ -20,7 +20,7 @@ public struct MonthBudget: Equatable, Sendable {
 
     init(
         allExpenses: [Expense], allIncome: [IncomeEntry], allRepayments: [Repayment],
-        preferences: Preferences, month: CalendarDate.YearMonth
+        preferences: Preferences, month: CalendarDate.YearMonth, pendingTripItems: [PendingRefundItem] = []
     ) {
         let expensesInMonth = allExpenses
             .filter { $0.date.yearMonth == month }
@@ -51,8 +51,8 @@ public struct MonthBudget: Equatable, Sendable {
         self.leftToSpend = moneyIn - savings - repaid - allExpenses.reduce(.zero) { $0 + bankSpend($1) }
         self.hasNoEntriesAtAll = allExpenses.isEmpty && allIncome.isEmpty
         self.refundsThisMonth = RefundSummary(expenses: expensesInMonth)
-        let pending = PendingRefunds(allExpenses: allExpenses)
-        self.pendingRefundsEverywhere = PendingRefundTotal(count: pending.expenses.count, stillToCome: pending.stillToCome)
+        let pending = PendingRefunds(allExpenses: allExpenses, tripItems: pendingTripItems)
+        self.pendingRefundsEverywhere = PendingRefundTotal(count: pending.items.count, stillToCome: pending.stillToCome)
     }
 }
 
@@ -96,13 +96,15 @@ public struct GetMonthBudget: Sendable {
     let income: IncomeRepository
     let repayments: BorrowingRepository
     let settings: SettingsRepository
+    let trips: TripStore
     let clock: any DayClock
 
     /// Defaults to the month containing today.
     public func callAsFunction(for month: CalendarDate.YearMonth? = nil) throws -> MonthBudget {
         MonthBudget(
             allExpenses: try expenses.all(), allIncome: try income.all(), allRepayments: try repayments.all(),
-            preferences: Preferences(stored: try settings.all()), month: month ?? clock.today().yearMonth
+            preferences: Preferences(stored: try settings.all()), month: month ?? clock.today().yearMonth,
+            pendingTripItems: try trips.pendingRefundItems()
         )
     }
 }

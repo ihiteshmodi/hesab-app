@@ -8,7 +8,7 @@ import Testing
 struct RealDatabaseTests {
     private static let export: URL = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("output/budget-2026-11-23.sqlite")
+        .appendingPathComponent("output/budget-2026-12-02.sqlite")
 
     private static var present: Bool { FileManager.default.fileExists(atPath: export.path) }
 

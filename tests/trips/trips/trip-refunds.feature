@@ -1,0 +1,67 @@
+Feature: Track refunds on trip expenses and paid plan items
+  As someone buying bookings and gear for a trip
+  I want to mark trip items as refundable and record what comes back
+  So that Pending Refunds, friend splits, trip totals, and Left to spend stay accurate
+
+  # States: not refundable, pending, settled (received in home currency, 0 up to home charge).
+  # Paid plan items and paid plan parts share the refund state of the trip expense they created.
+
+  Scenario: Marking a trip expense refundable puts it in Pending Refunds without changing totals yet
+    Given an open trip "Goa weekend" where I paid 3,000 by card for "Hotel"
+    When I mark "Hotel" as refundable
+    Then "Hotel" is pending a refund
+    And "Pending Refunds" lists "Goa weekend · Hotel" for 3,000
+    And the Activity pending refunds count is 1 with 3,000 still to come
+    And the trip's main ledger entry is still 3,000
+
+  Scenario: A paid Plan item and a paid Plan part can be refunded and tracked
+    Given a started trip "Goa weekend" with a planned "Jacket" for 2,500 and a two-part "Resort" ("Advance" 4,000, "Balance" 6,000)
+    And I ticked "Jacket" and "Resort · Advance" as paid by card
+    When I mark both paid items as refundable and record 2,500 received on "Jacket"
+    Then "Jacket" is settled with 0 net cost
+    And "Resort · Advance" remains in "Pending Refunds" for 4,000
+    And the trip's main ledger entry is 4,000
+
+  Scenario: Recording a partial refund lowers trip cost and raises Left to spend
+    Given a pending 3,000 card expense "Flight" on "Goa weekend"
+    When I record 2,700 received on "Flight"
+    Then "Flight" leaves "Pending Refunds"
+    And the trip's My expenses, Net cost so far, and main ledger entry become 300
+    And "Left to spend" rises by 2,700
+
+  Scenario: A full refund on the only trip expense removes the main ledger entry
+    Given a pending 2,000 card expense "Visa fee" on "Goa weekend"
+    When I record 2,000 received on "Visa fee"
+    Then the trip's main ledger entry disappears
+    And the trip's My expenses and Net cost so far are 0
+
+  Scenario: Settling a refund on a split expense lowers everyone's share proportionally
+    Given an open trip "Goa weekend" with Ana where I paid 3,000 by card for "Villa" split equally
+    And I marked "Villa" as refundable
+    When I record 1,000 received on "Villa"
+    Then the net cost of "Villa" is 2,000
+    And my share is 1,000 and Ana owes me 1,000
+    And the trip's main ledger entry is 2,000
+
+  Scenario: Foreign-currency trip refunds are entered in rupees and scale trip-currency amounts
+    Given an open trip "Bali trip" in IDR at 0.0053 where I paid IDR 400,000 by card charged at 2,150 rupees for "Hotel"
+    When I mark "Hotel" as refundable
+    Then "Pending Refunds" lists "Bali trip · Hotel" for 2,150
+    When I record 2,150 rupees received on "Hotel"
+    Then "Hotel" has 0 net cost in both IDR and rupees
+
+  Scenario: Cash and friend-paid trip expenses cannot be marked refundable
+    Given on "Goa weekend" I paid 600 in cash for "Taxi" and Ana paid 1,000 for "Lunch"
+    When I try to mark "Taxi" as refundable
+    Then I see "Cash expenses can't be refunded."
+    When I try to mark "Lunch" as refundable
+    Then I see "Only expenses you paid for can be refunded."
+
+  Scenario: Invalid refund transitions and amounts are refused
+    Given a pending 1,200 card expense "Ferry" on "Goa weekend"
+    When I try to record 1,500 received on "Ferry"
+    Then I see "Received can't be more than 1,200"
+    When I record 800 received and try to unmark it without undoing settlement
+    Then I see "Undo the settlement first."
+    When I undo the settlement and unmark it
+    Then "Ferry" is not refundable and costs 1,200

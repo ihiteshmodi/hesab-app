@@ -178,6 +178,29 @@ public struct TripExpense: Equatable, Sendable {
     public let subCategory: String
     public let note: String
     public let hasReceipt: Bool
+    public let refund: RefundState
+
+    public init(
+        id: Int64, tripID: Int64, description: String, date: CalendarDate, amount: Money, paidBy: Participant,
+        paidWith: ExpensePayment, shares: [Participant: Money], paidInHome: Money?, tag: String, category: String,
+        subCategory: String, note: String, hasReceipt: Bool, refund: RefundState = .notRefundable
+    ) {
+        self.id = id
+        self.tripID = tripID
+        self.description = description
+        self.date = date
+        self.amount = amount
+        self.paidBy = paidBy
+        self.paidWith = paidWith
+        self.shares = shares
+        self.paidInHome = paidInHome
+        self.tag = tag
+        self.category = category
+        self.subCategory = subCategory
+        self.note = note
+        self.hasReceipt = hasReceipt
+        self.refund = refund
+    }
 }
 
 /// One part of a plan item that is paid in instalments, such as an advance or a balance.

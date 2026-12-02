@@ -13,6 +13,23 @@ struct TripStore: Sendable {
         )
     }
 
+    func pendingRefundItems() throws -> [PendingRefundItem] {
+        var found: [(date: CalendarDate, id: Int64, item: PendingRefundItem)] = []
+        for trip in try trips.trips() {
+            for expense in try trips.expenses(of: trip.id) where expense.refund == .pending {
+                found.append((
+                    expense.date, expense.id,
+                    PendingRefundItem(
+                        target: .tripExpense(tripID: trip.id, expenseID: expense.id),
+                        date: expense.date, title: "\(trip.name) · \(expense.description)",
+                        amountHome: expense.grossHome(in: trip)
+                    )
+                ))
+            }
+        }
+        return found.sorted { ($0.date, $0.id) < ($1.date, $1.id) }.map(\.item)
+    }
+
     /// Keeps the single main-ledger entry in step with the bank and card money the trip has moved.
     func syncMainLedger(_ tripID: Int64) throws {
         let book = try book(tripID)
@@ -234,6 +251,10 @@ public struct SaveTripExpense: Sendable {
 
         let paidWith = new.paidBy == .me ? new.paidWith : .bank
         let charge = paidWith == .bank && book.trip.currency != nil && new.paidBy == .me ? new.paidInHome : nil
+        if let id {
+            guard let existing = book.expenses.first(where: { $0.id == id }) else { throw TripError.notFound(id) }
+            try existing.validateEdit(paidBy: new.paidBy, paidWith: paidWith, newGrossHome: charge ?? book.homeValue(amount))
+        }
         let tag = new.tag.trimmed
         if !tag.isEmpty { try AddTripTag(trips: store.trips)(tag) }
         let saved = try store.trips.saveExpense(
@@ -271,6 +292,57 @@ public struct DeleteTripExpense: Sendable {
     public func callAsFunction(_ id: Int64) throws {
         let tripID = try store.trips.tripID(ofExpense: id)
         try store.trips.deleteExpense(id)
+        try store.syncMainLedger(tripID)
+    }
+}
+
+public struct MarkTripExpenseRefundable: Sendable {
+    let store: TripStore
+
+    public func callAsFunction(_ id: Int64) throws {
+        let tripID = try store.trips.tripID(ofExpense: id)
+        let book = try store.book(tripID)
+        guard let existing = book.expenses.first(where: { $0.id == id }) else { throw TripError.notFound(id) }
+        let updated = try existing.markedRefundable()
+        try store.trips.setExpenseRefund(id, updated.refund)
+    }
+}
+
+public struct RecordTripExpenseReceived: Sendable {
+    let store: TripStore
+
+    public func callAsFunction(_ id: Int64, _ received: Money) throws {
+        let tripID = try store.trips.tripID(ofExpense: id)
+        let book = try store.book(tripID)
+        guard let existing = book.expenses.first(where: { $0.id == id }) else { throw TripError.notFound(id) }
+        let updated = try existing.receiving(received, maxHome: existing.grossHome(in: book.trip))
+        try store.trips.setExpenseRefund(id, updated.refund)
+        try store.syncMainLedger(tripID)
+    }
+}
+
+public struct UndoTripExpenseSettlement: Sendable {
+    let store: TripStore
+
+    public func callAsFunction(_ id: Int64) throws {
+        let tripID = try store.trips.tripID(ofExpense: id)
+        let book = try store.book(tripID)
+        guard let existing = book.expenses.first(where: { $0.id == id }) else { throw TripError.notFound(id) }
+        let updated = existing.settlementUndone()
+        try store.trips.setExpenseRefund(id, updated.refund)
+        try store.syncMainLedger(tripID)
+    }
+}
+
+public struct UnmarkTripExpenseRefundable: Sendable {
+    let store: TripStore
+
+    public func callAsFunction(_ id: Int64) throws {
+        let tripID = try store.trips.tripID(ofExpense: id)
+        let book = try store.book(tripID)
+        guard let existing = book.expenses.first(where: { $0.id == id }) else { throw TripError.notFound(id) }
+        let updated = try existing.unmarked()
+        try store.trips.setExpenseRefund(id, updated.refund)
         try store.syncMainLedger(tripID)
     }
 }

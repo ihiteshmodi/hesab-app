@@ -1,5 +1,58 @@
 import Foundation
 
+public extension TripExpense {
+    /// What the whole expense originally cost in the home currency: the card's own charge when given, else the trip rate.
+    func grossHome(in trip: Trip) -> Money {
+        if let paidInHome { return paidInHome }
+        guard trip.currency != nil, let rate = trip.rate else { return amount }
+        return TripBook.rounded(Decimal(amount.paise) * rate)
+    }
+
+    /// What the expense costs in the home currency after any settled refund.
+    func netHome(in trip: Trip) -> Money {
+        let gross = grossHome(in: trip)
+        guard case .settled(let received) = refund else { return gross }
+        return received >= gross ? .zero : gross - received
+    }
+
+    /// What the expense costs in the trip currency after any settled refund.
+    func netAmount(in trip: Trip) -> Money {
+        guard case .settled(let received) = refund, received > .zero else { return amount }
+        let net = netHome(in: trip)
+        guard net > .zero else { return .zero }
+        guard trip.currency != nil else { return net }
+        let gross = grossHome(in: trip)
+        guard gross > .zero else { return .zero }
+        return TripBook.rounded(Decimal(amount.paise) * Decimal(net.paise) / Decimal(gross.paise))
+    }
+
+    /// Each participant's share after any settled refund, scaled with largest-remainder so shares always sum to `netAmount`.
+    func netShares(in trip: Trip) -> [Participant: Money] {
+        let target = netAmount(in: trip)
+        if target == amount { return shares }
+        if target == .zero || amount <= .zero { return shares.mapValues { _ in .zero } }
+        let ordered = shares.keys.sorted { $0.storedID < $1.storedID }
+        let denominator = Int64(amount.paise)
+        let numeratorScale = Int64(target.paise)
+        var result: [Participant: Money] = [:]
+        var remainders: [(who: Participant, rem: Int64)] = []
+        var assigned = 0
+        for who in ordered {
+            let original = Int64(shares[who]?.paise ?? 0)
+            let floorPaise = Int((original * numeratorScale) / denominator)
+            let rem = (original * numeratorScale) % denominator
+            result[who] = Money(paise: floorPaise)
+            remainders.append((who, rem))
+            assigned += floorPaise
+        }
+        let leftover = max(0, target.paise - assigned)
+        for item in remainders.sorted(by: { ($0.rem, -$0.who.storedID) > ($1.rem, -$1.who.storedID) }).prefix(leftover) {
+            result[item.who] = (result[item.who] ?? .zero) + Money(paise: 1)
+        }
+        return result
+    }
+}
+
 /// Everything about one trip, with every total worked out from the entries rather than stored.
 struct TripBook {
     let trip: Trip
@@ -18,16 +71,18 @@ struct TripBook {
         return Self.rounded(Decimal(amount.paise) * rate)
     }
 
-    /// What the whole expense cost in the home currency: the card's own charge when given, else the trip rate.
+    /// What the whole expense cost in the home currency after any settled refund.
     func home(of expense: TripExpense) -> Money {
-        expense.paidInHome ?? homeValue(expense.amount)
+        expense.netHome(in: trip)
     }
 
     /// One person's share in the home currency, in proportion to what the expense cost.
     func homeShare(of expense: TripExpense, _ who: Participant) -> Money {
-        guard isForeign else { return expense.shares[who] ?? .zero }
-        guard let share = expense.shares[who], expense.amount > .zero else { return .zero }
-        return Self.rounded(Decimal(share.paise) * Decimal(home(of: expense).paise) / Decimal(expense.amount.paise))
+        let currentShares = expense.netShares(in: trip)
+        guard isForeign else { return currentShares[who] ?? .zero }
+        let currentAmount = expense.netAmount(in: trip)
+        guard let share = currentShares[who], currentAmount > .zero else { return .zero }
+        return Self.rounded(Decimal(share.paise) * Decimal(home(of: expense).paise) / Decimal(currentAmount.paise))
     }
 
     static func rounded(_ value: Decimal) -> Money {
@@ -48,8 +103,9 @@ struct TripBook {
         let who = Participant.person(personID)
         var owes = Money.zero
         for expense in expenses {
-            if expense.paidBy == .me { owes = owes + (expense.shares[who] ?? .zero) }
-            if expense.paidBy == who { owes = owes - (expense.shares[.me] ?? .zero) }
+            let shares = expense.netShares(in: trip)
+            if expense.paidBy == .me { owes = owes + (shares[who] ?? .zero) }
+            if expense.paidBy == who { owes = owes - (shares[.me] ?? .zero) }
         }
         for settlement in settlements where settlement.personID == personID {
             owes = settlement.direction == .theyPaidMe ? owes - settlement.cleared : owes + settlement.cleared
@@ -76,7 +132,7 @@ struct TripBook {
     var netCost: Money {
         var total = Money.zero
         for expense in expenses where expense.paidBy == .me {
-            total = total + (expense.paidWith == .bank ? home(of: expense) : homeValue(expense.amount))
+            total = total + (expense.paidWith == .bank ? home(of: expense) : homeValue(expense.netAmount(in: trip)))
         }
         for settlement in settlements {
             let value = homeAmount(of: settlement)
@@ -120,10 +176,11 @@ struct TripBook {
         let who = Participant.person(personID)
         var lines: [StatementLine] = []
         for expense in expenses {
-            if expense.paidBy == .me, let share = expense.shares[who] {
+            let shares = expense.netShares(in: trip)
+            if expense.paidBy == .me, let share = shares[who] {
                 lines.append(StatementLine(kind: .iPaid, date: expense.date, title: expense.description, amount: share, expenseID: expense.id, settlementID: nil))
             }
-            if expense.paidBy == who, let share = expense.shares[.me] {
+            if expense.paidBy == who, let share = shares[.me] {
                 lines.append(StatementLine(kind: .theyPaid, date: expense.date, title: expense.description, amount: .zero - share, expenseID: expense.id, settlementID: nil))
             }
         }
@@ -148,7 +205,7 @@ struct TripBook {
     private func progress() -> [CategoryProgress] {
         guard !planItems.isEmpty else { return [] }
         let planned = Dictionary(uniqueKeysWithValues: Self.byCategory(planItems.map { ($0.category, $0.amount) }).map { ($0.category, $0.amount) })
-        let spent = Dictionary(uniqueKeysWithValues: Self.byCategory(expenses.map { ($0.category, $0.amount) }).map { ($0.category, $0.amount) })
+        let spent = Dictionary(uniqueKeysWithValues: Self.byCategory(expenses.map { ($0.category, $0.netAmount(in: trip)) }).map { ($0.category, $0.amount) })
         return Set(planned.keys).union(spent.keys)
             .map { CategoryProgress(category: $0, planned: planned[$0] ?? .zero, spent: spent[$0] ?? .zero) }
             .sorted { (max($1.planned, $1.spent), $0.category) < (max($0.planned, $0.spent), $1.category) }
@@ -157,7 +214,7 @@ struct TripBook {
     func plan() -> TripPlan {
         let pending = planItems.reduce(Money.zero) { $0 + $1.pendingAmount }
         let planned = planItems.reduce(Money.zero) { $0 + $1.amount }
-        let paid = planItems.flatMap(\.paidExpenseIDs).compactMap { id in expenses.first { $0.id == id }?.amount }
+        let paid = planItems.flatMap(\.paidExpenseIDs).compactMap { id in expenses.first { $0.id == id }?.netAmount(in: trip) }
             .reduce(Money.zero) { $0 + $1 }
         var byTag: [String: Money] = [:]
         for item in planItems { byTag[item.tag, default: .zero] = byTag[item.tag, default: .zero] + item.amount }
@@ -191,25 +248,25 @@ struct TripBook {
         }
 
         var byTag: [String: Money] = [:]
-        for expense in expenses { byTag[expense.tag, default: .zero] = byTag[expense.tag, default: .zero] + expense.amount }
+        for expense in expenses { byTag[expense.tag, default: .zero] = byTag[expense.tag, default: .zero] + expense.netAmount(in: trip) }
         let spendByTag = byTag.map { TagSpend(tag: $0.key, amount: $0.value) }
             .sorted { ($1.amount, $0.tag) < ($0.amount, $1.tag) }
 
         let everyone = [Participant.me] + people.map { Participant.person($0.id) }
         let totals = everyone.map { who in
             ParticipantTotal(
-                participant: who, paid: expenses.filter { $0.paidBy == who }.reduce(.zero) { $0 + $1.amount },
-                share: expenses.reduce(.zero) { $0 + ($1.shares[who] ?? .zero) }
+                participant: who, paid: expenses.filter { $0.paidBy == who }.reduce(.zero) { $0 + $1.netAmount(in: trip) },
+                share: expenses.reduce(.zero) { $0 + ($1.netShares(in: trip)[who] ?? .zero) }
             )
         }
         return TripSummary(
             trip: trip, members: members, groups: groups, expenses: expenses.sorted { ($0.date, $0.id) > ($1.date, $1.id) },
-            settlements: settlements, balances: balances, totalSpent: expenses.reduce(.zero) { $0 + $1.amount },
-            myShare: expenses.reduce(.zero) { $0 + ($1.shares[.me] ?? .zero) }, totalSpentHome: expenses.reduce(.zero) { $0 + home(of: $1) },
+            settlements: settlements, balances: balances, totalSpent: expenses.reduce(.zero) { $0 + $1.netAmount(in: trip) },
+            myShare: expenses.reduce(.zero) { $0 + ($1.netShares(in: trip)[.me] ?? .zero) }, totalSpentHome: expenses.reduce(.zero) { $0 + home(of: $1) },
             myShareHome: expenses.reduce(.zero) { $0 + homeShare(of: $1, .me) }, ledgerAmount: ledgerAmount, netCost: netCost,
             receivedBankHome: bank, receivedCashHome: cashHome, receivedCashTrip: cashTrip, writtenOffHome: homeValue(cost),
             extraReceivedHome: homeValue(gain), cash: cash, spendByTag: spendByTag,
-            spendByCategory: Self.byCategory(expenses.map { ($0.category, $0.amount) }), totals: totals, plan: plan()
+            spendByCategory: Self.byCategory(expenses.map { ($0.category, $0.netAmount(in: trip)) }), totals: totals, plan: plan()
         )
     }
 }
