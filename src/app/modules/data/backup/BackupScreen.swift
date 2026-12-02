@@ -11,6 +11,15 @@ struct BackupScreen: View {
 
     var body: some View {
         CardScreen {
+            if let bundled = model.bundledBackup {
+                CardGroup(footer: "Loads \(bundled.lastPathComponent) shipped in this build. Export first if this phone has newer entries.") {
+                    Button { loadBundled() } label: {
+                        Label("Load my data", systemImage: "tray.and.arrow.down.fill").foregroundStyle(Theme.blue).rowPadding()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("loadMyDataButton")
+                }
+            }
             CardGroup(footer: "Your data lives only on this phone. Export it to keep your own copy; nothing leaves the phone unless you share the file.") {
                 Button { export() } label: {
                     Label("Export Data", systemImage: "square.and.arrow.up").foregroundStyle(Theme.blue).rowPadding()
@@ -60,6 +69,15 @@ struct BackupScreen: View {
             return
         }
         shareItem = ShareItem(url: file)
+    }
+
+    private func loadBundled() {
+        let outcome = model.prepareBundledImport()
+        if let preview = outcome.preview {
+            pendingImport = preview
+        } else {
+            show(outcome.error ?? "Could not read that file.", isError: true)
+        }
     }
 
     private func choose(_ result: Result<URL, any Error>) {

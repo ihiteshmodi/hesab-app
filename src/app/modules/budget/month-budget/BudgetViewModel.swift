@@ -548,6 +548,20 @@ final class BudgetViewModel {
         }
     }
 
+    var bundledBackup: URL? { CompositionRoot.bundledBackupURL() }
+
+    func prepareBundledImport() -> (preview: ImportPreview?, error: String?) {
+        guard let bundled = bundledBackup else { return (nil, BackupError.notABackup.message) }
+        // Copy out of the read-only app bundle first so SQLite never tries to open companion files inside the bundle.
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("bundled-\(UUID().uuidString).sqlite")
+        do {
+            try FileManager.default.copyItem(at: bundled, to: copy)
+            return prepareImport(copy)
+        } catch {
+            return (nil, "Could not read that file. Try again.")
+        }
+    }
+
     func prepareImport(_ file: URL) -> (preview: ImportPreview?, error: String?) {
         do {
             return (try app.prepareImport(file), nil)

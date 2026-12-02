@@ -82,7 +82,7 @@ MoneyInput.parse("12.345")          // nil: more than two decimals
 
 ### Back up and restore
 
-In the app, open the menu (the round button on Activity) and choose **Export Data** or **Import Data**: Export opens the iOS share sheet at once with `budget-<date>.sqlite` (AirDrop, Save to Files, Google Drive), and Import replaces the current data with a file exported from the app (a copy of the previous data is kept first as `before-import-<date>.sqlite`). The same from code:
+In the app, open the menu (the round button on Activity) and choose **Export Data** or **Import Data**: Export opens the iOS share sheet at once with `budget-<date>.sqlite` (AirDrop, Save to Files, Google Drive), and Import replaces the current data with a file exported from the app (a copy of the previous data is kept first as `before-import-<date>.sqlite`). If a personal local `.ipa` build includes an `output/budget-<date>.sqlite` file, Backup also shows **Load my data** to restore it in one tap; builds from the public repository carry no data. The same from code:
 
 ```swift
 let file = try app.exportData(into: folderURL)                  // budget-2026-10-30.sqlite

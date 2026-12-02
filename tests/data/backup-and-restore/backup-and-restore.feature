@@ -52,3 +52,11 @@ Feature: Fresh install, backup and restore
   Scenario: Someone else builds the app from the public source
     When another person builds and installs the app
     Then it starts as a fresh install with no data from the source repository
+
+  Scenario: Loading a database bundled into a personal build
+    Given a personal build carries "budget-2026-12-02.sqlite" inside the app bundle
+    When Hitesh opens Backup and taps "Load my data"
+    Then he sees how many entries it replaces and a copy of his current data is kept first
+    When he confirms
+    Then the bundled entries are restored and migrated to the current schema
+

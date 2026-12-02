@@ -223,4 +223,38 @@ struct BackupTests {
         #expect(BackupError.newerVersion.message
             == "This backup is from a newer version of the app. Update the app first.")
     }
+
+    @Test func bundledBackupFindsNewestBudgetSqliteAndRestoresSafely() throws {
+        let folder = try Folder()
+        let older = folder.file("budget-2026-11-23.sqlite")
+        let newer = folder.file("budget-2026-12-02.sqlite")
+        let unrelated = folder.file("notes.sqlite")
+        try Data().write(to: unrelated)
+        let scratchOlder = try Folder()
+        let scratchNewer = try Folder()
+        let exportedOlder = try backup(scratchOlder, containing: ["Old tea"])
+        let exportedNewer = try backup(scratchNewer, containing: ["Milk", "Bread"])
+        try FileManager.default.copyItem(at: exportedOlder, to: older)
+        try FileManager.default.copyItem(at: exportedNewer, to: newer)
+
+        let found = try #require(BundledBackup.latest(in: folder.url))
+        #expect(found.lastPathComponent == "budget-2026-12-02.sqlite")
+
+        let target = app(try AppDatabase.inMemory())
+        try record(target, ["Local coffee"])
+        let preview = try target.prepareImport(found)
+        #expect(preview.message == "This replaces 1 entry with 2 entries.")
+        try target.confirmImport(preview, keepingPreviousIn: folder.url)
+
+        #expect(try descriptions(target) == ["Milk", "Bread"])
+        #expect(FileManager.default.fileExists(atPath: folder.file("before-import-2026-10-30.sqlite").path))
+    }
+
+    @Test func bundledBackupIsNilWhenNoBudgetExportExists() throws {
+        let empty = try Folder()
+        try Data().write(to: empty.file("other.sqlite"))
+
+        #expect(BundledBackup.latest(in: empty.url) == nil)
+        #expect(BundledBackup.latest(in: nil) == nil)
+    }
 }

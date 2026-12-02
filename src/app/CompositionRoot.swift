@@ -41,6 +41,16 @@ enum CompositionRoot {
         return folder
     }
 
+    /// A personal `budget-*.sqlite` shipped inside a local `.ipa`, or staged via `-ui-bundled-database` in UI tests.
+    static func bundledBackupURL() -> URL? {
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-ui-testing") {
+            guard let flag = arguments.firstIndex(of: "-ui-bundled-database"), flag + 1 < arguments.count else { return nil }
+            return URL(fileURLWithPath: arguments[flag + 1])
+        }
+        return BundledBackup.latest(in: Bundle.main.resourceURL)
+    }
+
     private static func dataFolder() throws -> URL {
         let folder = try FileManager.default
             .url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)

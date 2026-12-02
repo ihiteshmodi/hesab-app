@@ -42,6 +42,20 @@ public struct ExportData: Sendable {
     }
 }
 
+/// Finds a personal `budget-*.sqlite` export bundled into a local build; nil on public builds.
+public enum BundledBackup {
+    public static func latest(in directory: URL?) -> URL? {
+        guard let directory,
+              let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else {
+            return nil
+        }
+        return urls
+            .filter { $0.lastPathComponent.hasPrefix("budget-") && $0.lastPathComponent.hasSuffix(".sqlite") }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+            .first
+    }
+}
+
 public struct PrepareImport: Sendable {
     let database: AppDatabase
 

@@ -8,6 +8,7 @@
 # Progress: each finished test prints "✓ [12/55] testName (23s)" or "✗ ...". The latest line is also kept in
 # .uitest-logs/progress.txt. Results (and screenshots) land in .uitest-logs/<class>.xcresult.
 set -uo pipefail
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 cd "$(dirname "$0")/.."
 
 DEVICE_NAME="iPhone 15 Pro Max"
