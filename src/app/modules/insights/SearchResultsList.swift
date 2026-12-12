@@ -11,12 +11,20 @@ struct SearchResultsList: View {
     var scope = Scope.both
     let openExpense: (Int64) -> Void
     let openIncome: (IncomeEntry) -> Void
+    /// Drawing every match at once is what froze typing, so a long list shows a page at a time.
+    @State private var shown = Self.pageSize
+    private static let pageSize = 50
 
-    private var expenseGroups: [SearchMonth] { scope == .income ? [] : model.searchResults.groups }
+    private var visibleExpenses: SearchResults { model.searchResults.showing(first: shown) }
+    private var expenseGroups: [SearchMonth] { scope == .income ? [] : visibleExpenses.groups }
     private var incomeEntries: [IncomeEntry] { scope == .expenses ? [] : model.incomeResults.entries }
 
     var body: some View {
-        if expenseGroups.isEmpty, incomeEntries.isEmpty {
+        Group { results }.onChange(of: text) { shown = Self.pageSize }
+    }
+
+    @ViewBuilder private var results: some View {
+        if expenseGroups.isEmpty, incomeEntries.isEmpty, !model.searchPending {
             CardPanel {
                 Text("Nothing matches \"\(text)\".").foregroundStyle(Theme.secondary)
                     .accessibilityIdentifier("noResults")
@@ -43,6 +51,11 @@ struct SearchResultsList: View {
                         .accessibilityIdentifier("searchResultRow")
                     }
                 }
+            }
+            if model.searchResults.matchCount > shown {
+                Button("Show more (\(model.searchResults.matchCount - shown) left)") { shown += Self.pageSize }
+                    .buttonStyle(GreyButtonStyle(tint: Theme.blue))
+                    .accessibilityIdentifier("searchShowMore")
             }
         }
         if !incomeEntries.isEmpty {

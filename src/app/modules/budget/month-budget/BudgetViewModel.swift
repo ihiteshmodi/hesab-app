@@ -45,6 +45,9 @@ final class BudgetViewModel {
     private(set) var notices: [String] = []
     private(set) var loadError: String?
     private var searchText = ""
+    private var searchTask: Task<Void, Never>?
+    /// True from the first key until the matches for it arrive, so "Nothing matches" is not shown too early.
+    private(set) var searchPending = false
     private var cardMonth: CalendarDate.YearMonth?
     private var budgetMonth: CalendarDate.YearMonth?
 
@@ -415,13 +418,35 @@ final class BudgetViewModel {
 
     func search(_ text: String) {
         searchText = text
-        runSearch()
+        runSearch(waiting: true)
     }
 
     /// Runs again after every reload so an entry changed from a result does not linger in the list.
-    private func runSearch() {
-        searchResults = (try? app.searchExpenses(searchText)) ?? SearchResults(groups: [], total: .zero)
-        incomeResults = (try? app.searchIncome(searchText)) ?? IncomeSearchResults(entries: [], total: .zero)
+    /// Typing waits a moment for the next key, and the matching runs off the main thread so the keyboard never stalls.
+    private func runSearch(waiting: Bool = false) {
+        searchTask?.cancel()
+        let typed = searchText
+        guard !typed.trimmingCharacters(in: .whitespaces).isEmpty else {
+            searchPending = false
+            searchResults = SearchResults(groups: [], total: .zero)
+            incomeResults = IncomeSearchResults(entries: [], total: .zero)
+            return
+        }
+        searchPending = true
+        let app = app
+        searchTask = Task {
+            if waiting { try? await Task.sleep(for: .milliseconds(250)) }
+            guard !Task.isCancelled else { return }
+            let found = await Task.detached {
+                (
+                    (try? app.searchExpenses(typed)) ?? SearchResults(groups: [], total: .zero),
+                    (try? app.searchIncome(typed)) ?? IncomeSearchResults(entries: [], total: .zero)
+                )
+            }.value
+            guard !Task.isCancelled else { return }
+            (searchResults, incomeResults) = found
+            searchPending = false
+        }
     }
 
     func showReport(grouping: BreakdownGrouping, month: CalendarDate.YearMonth, allTime: Bool) {

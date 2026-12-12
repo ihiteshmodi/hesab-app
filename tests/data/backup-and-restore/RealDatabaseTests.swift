@@ -6,12 +6,35 @@ import Testing
 /// The owner's own export, kept in the git-ignored output/ folder. These run only where that file exists,
 /// so every schema change is proved against real data before it ships.
 struct RealDatabaseTests {
-    private static let export: URL = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("output/budget-2026-12-02.sqlite")
+    /// The newest budget-*.sqlite in output/, so a newer export is picked up without editing this file.
+    private static let export: URL = {
+        let output = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("output")
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: output.path)) ?? []
+        let newest = names.filter { $0.hasPrefix("budget-") && $0.hasSuffix(".sqlite") }.sorted().last ?? "budget-missing.sqlite"
+        return output.appendingPathComponent(newest)
+    }()
 
     private static var present: Bool { FileManager.default.fileExists(atPath: export.path) }
 
+    @Test(.enabled(if: RealDatabaseTests.present))
+    func searchingOneLetterOnTheRealExportIsFastAndOnlyDrawsAPage() throws {
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("real-\(UUID().uuidString).sqlite")
+        try FileManager.default.copyItem(at: Self.export, to: scratch)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let app = BudgetApp(database: try AppDatabase.inMemory(), clock: FixedDayClock(date: day("2026-12-12")))
+        try app.confirmImport(try app.prepareImport(scratch), keepingPreviousIn: FileManager.default.temporaryDirectory)
+        _ = try app.searchExpenses("a")
+
+        let started = ContinuousClock.now
+        let results = try app.searchExpenses("a")
+        let elapsed = ContinuousClock.now - started
+
+        #expect(results.matchCount > 1_000)
+        #expect(results.showing(first: 50).groups.flatMap(\.expenses).count == 50)
+        #expect(elapsed < .milliseconds(300))
+    }
     @Test(.enabled(if: RealDatabaseTests.present))
     func theRealExportRestoresIntoTheCurrentSchemaWithEveryEntryKept() throws {
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("real-\(UUID().uuidString).sqlite")

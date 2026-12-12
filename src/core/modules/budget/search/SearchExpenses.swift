@@ -9,10 +9,26 @@ public struct SearchResults: Equatable, Sendable {
     public let groups: [SearchMonth]
     /// What the matching expenses really cost, after refunds.
     public let total: Money
+    /// How many expenses matched, including any not shown.
+    public let matchCount: Int
 
-    public init(groups: [SearchMonth], total: Money) {
+    public init(groups: [SearchMonth], total: Money, matchCount: Int? = nil) {
         self.groups = groups
         self.total = total
+        self.matchCount = matchCount ?? groups.reduce(0) { $0 + $1.expenses.count }
+    }
+
+    /// Only the newest `limit` expenses, so a long list is not all drawn at once; the total and count still cover every match.
+    public func showing(first limit: Int) -> SearchResults {
+        guard groups.reduce(0, { $0 + $1.expenses.count }) > limit else { return self }
+        var left = limit
+        var kept: [SearchMonth] = []
+        for group in groups where left > 0 {
+            let part = Array(group.expenses.prefix(left))
+            kept.append(SearchMonth(month: group.month, expenses: part))
+            left -= part.count
+        }
+        return SearchResults(groups: kept, total: total, matchCount: matchCount)
     }
 }
 

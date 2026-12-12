@@ -66,6 +66,32 @@ struct SearchTests {
         #expect(try appWithExpenses().searchExpenses("   ").groups.isEmpty)
     }
 
+    @Test func showingTheFirstFewKeepsTheTotalAndMatchCountOfAll() throws {
+        let results = try appWithExpenses().searchExpenses("a")
+
+        let first = results.showing(first: 2)
+
+        #expect(first.groups.flatMap(\.expenses).map(\.description) == ["Weekly groceries", "Fuel additive"])
+        #expect(first.total == results.total)
+        #expect(first.matchCount == 4)
+        #expect(results.matchCount == 4)
+    }
+
+    @Test func showingMoreThanThereIsChangesNothing() throws {
+        let results = try appWithExpenses().searchExpenses("a")
+
+        #expect(results.showing(first: 50) == results)
+    }
+
+    @Test func theLimitCutsAcrossMonthsAndDropsEmptyMonths() throws {
+        let results = try appWithExpenses().searchExpenses("a")
+
+        let first = results.showing(first: 3)
+
+        #expect(first.groups.map(\.month) == [.init(year: 2026, month: 10)])
+        #expect(first.groups[0].expenses.count == 3)
+    }
+
     private func appWithIncome() throws -> BudgetApp {
         let app = try makeApp()
         try app.addIncome(NewIncome(date: day("2026-10-03"), kind: .investmentIncome, amount: .rupees(1_850), note: "Post office"))
