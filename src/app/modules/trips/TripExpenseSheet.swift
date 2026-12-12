@@ -45,6 +45,8 @@ struct TripExpenseSheet: View {
     @State private var takingPhoto = false
     @State private var choosingTag = false
     @State private var errorMessage: String?
+    /// Once the split is touched by hand it is no longer rescaled when the amount changes.
+    @State private var splitEdited = false
 
     init(model: BudgetViewModel, summary: TripSummary, editing: TripExpense?, switchToTransfer: @escaping () -> Void) {
         self.model = model
@@ -66,9 +68,10 @@ struct TripExpenseSheet: View {
         _category = State(initialValue: editing.category)
         _subCategory = State(initialValue: editing.subCategory)
         _note = State(initialValue: editing.note)
-        _kind = State(initialValue: .amounts)
+        let equal = TripSplit.isEqual(editing.shares)
+        _kind = State(initialValue: equal ? .equally : .amounts)
         _selected = State(initialValue: Set(editing.shares.keys))
-        _weights = State(initialValue: editing.shares.mapValues { IndianMoneyFormat.plain($0) })
+        _weights = State(initialValue: equal ? [:] : editing.shares.mapValues { IndianMoneyFormat.plain($0) })
         _hadReceipt = State(initialValue: editing.hasReceipt)
     }
 
@@ -92,6 +95,7 @@ struct TripExpenseSheet: View {
     var body: some View {
         NavigationStack {
             CardScreen {
+                if let errorMessage { Text(errorMessage).foregroundStyle(Theme.red).accessibilityIdentifier("tripExpenseError") }
                 if editing == nil {
                     CardGroup {
                         HStack {
@@ -107,6 +111,7 @@ struct TripExpenseSheet: View {
                     FieldRow("Amount (\(trip.currency ?? "₹"))") {
                         TextField("0", text: $amountText).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                             .accessibilityIdentifier("tripExpenseAmountField")
+                            .onChange(of: amountText) { rescaleCustomSplit() }
                     }
                     if trip.currency != nil && paidBy == .me && paidWith == .bank {
                         FieldRow("Card charged me (₹)") {
@@ -152,7 +157,10 @@ struct TripExpenseSheet: View {
                     .accessibilityIdentifier("tripSplitKindPicker")
                     .rowPadding()
                     // Numbers typed for one way of splitting mean something else in another, so a new way starts empty.
-                    .onChange(of: kind) { weights = [:] }
+                    .onChange(of: kind) {
+                        weights = [:]
+                        splitEdited = true
+                    }
                     if kind != .items {
                         groupChips
                         ForEach(participants, id: \.self) { who in personRow(who) }
@@ -178,7 +186,6 @@ struct TripExpenseSheet: View {
                         } label: { Text("Remove receipt photo").rowPadding() }
                     }
                 }
-                if let errorMessage { Text(errorMessage).foregroundStyle(Theme.red).accessibilityIdentifier("tripExpenseError") }
             }
             .cardNavigation(editing == nil ? "Add" : "Edit Expense")
             .toolbar {
@@ -282,7 +289,10 @@ struct TripExpenseSheet: View {
 
     private func weightField(_ who: Participant, placeholder: String, suffix: String) -> some View {
         HStack(spacing: 4) {
-            TextField(placeholder, text: Binding(get: { weights[who] ?? "" }, set: { weights[who] = $0 }))
+            TextField(placeholder, text: Binding(get: { weights[who] ?? "" }, set: {
+                weights[who] = $0
+                splitEdited = true
+            }))
                 .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 90)
                 .accessibilityIdentifier("weightField-\(name(who))")
             if !suffix.isEmpty { Text(suffix).foregroundStyle(Theme.secondary) }
@@ -316,6 +326,12 @@ struct TripExpenseSheet: View {
         FieldRow("Tax and service") {
             TextField("0", text: $extraText).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 110)
         }
+    }
+
+    /// A new total for a custom split keeps each person's part of it, until the split is changed by hand.
+    private func rescaleCustomSplit() {
+        guard let editing, kind == .amounts, !splitEdited, let amount = MoneyInput.parse(amountText), amount > .zero else { return }
+        weights = TripSplit.rescaled(editing.shares, to: amount).mapValues { IndianMoneyFormat.plain($0) }
     }
 
     // MARK: saving

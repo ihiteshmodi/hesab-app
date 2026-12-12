@@ -1,7 +1,7 @@
 import Foundation
 
 /// Turns what was typed for a shared expense into one share per person, adding up exactly to the amount.
-enum TripSplit {
+public enum TripSplit {
     static func shares(
         _ split: SplitMethod, amount: Money, allowed: Set<Participant>, name: (Participant) -> String
     ) throws -> [Participant: Money] {
@@ -35,6 +35,19 @@ enum TripSplit {
                 : distribute(extra.paise, weights: chosen.map { ($0, 1) })
             return Dictionary(uniqueKeysWithValues: chosen.map { ($0, Money(paise: (ordered[$0] ?? 0) + (extras[$0]?.paise ?? 0))) })
         }
+    }
+
+    /// True when the shares are what an equal split of their total would give, odd paise included.
+    public static func isEqual(_ shares: [Participant: Money]) -> Bool {
+        let total = shares.values.reduce(Money.zero, +)
+        return distribute(total.paise, weights: shares.keys.sorted { $0.order < $1.order }.map { ($0, 1) }) == shares
+    }
+
+    /// The same shares for a new amount, in the same proportions; they still add up to the amount exactly.
+    public static func rescaled(_ shares: [Participant: Money], to amount: Money) -> [Participant: Money] {
+        let weights = shares.sorted { $0.key.order < $1.key.order }.map { ($0.key, $0.value.paise) }
+        if weights.reduce(0, { $0 + $1.1 }) > 0 { return distribute(amount.paise, weights: weights) }
+        return distribute(amount.paise, weights: weights.map { ($0.0, 1) })
     }
 
     private static func people(in split: SplitMethod) -> [Participant] {

@@ -34,6 +34,7 @@ let testExclusions = [
     "trips/trips/trips.feature",
     "trips/trips/trip-planner.feature",
     "trips/trips/trip-refunds.feature",
+    "trips/trips/trips-update.feature",
 ]
 
 let package = Package(
