@@ -212,8 +212,8 @@ final class NewFeaturesUITests: XCTestCase {
         let back = app.buttons["BackButton"]
         XCTAssertTrue(back.waitForExistence(timeout: 20))
         back.tap()
-        XCTAssertTrue(app.staticTexts["tripRowPlanned"].waitForExistence(timeout: 20))
-        XCTAssertEqual(app.staticTexts["tripRowPlanned"].label, "₹6,000.00")
+        XCTAssertTrue(app.staticTexts["tripRowStillToPay"].waitForExistence(timeout: 20))
+        XCTAssertEqual(app.staticTexts["tripRowStillToPay"].label, "₹0.00")
     }
 
     @MainActor

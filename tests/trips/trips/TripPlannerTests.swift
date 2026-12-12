@@ -311,27 +311,52 @@ struct TripPlannerTests {
         #expect(try p.summary().plan.categoryProgress.isEmpty)
     }
 
-    // MARK: trips list planned cost
+    // MARK: trips list still to pay
 
-    @Test func anOpenTripWithAPlanShowsItsPlannedTotalAlongsideNetCost() throws {
+    @Test func nothingPaidMeansEverythingInThePlanIsStillToPay() throws {
         let app = try makeApp()
         let trip = try app.createTrip(NewTrip(name: "Manali trip", category: "Lifestyle"))
         try app.addTripPlanItem(trip.id, NewTripPlanItem(description: "Stay", amount: .rupees(30_000)))
-        try app.addTripPlanItem(trip.id, NewTripPlanItem(description: "Flights", amount: .rupees(22_000)))
+        try app.addTripPlanItem(trip.id, NewTripPlanItem(description: "Flights", amount: .rupees(15_000)))
 
         let summary = try app.tripSummary(trip.id)
 
         #expect(summary.netCost == .zero)
-        #expect(summary.plannedAlongsideNetCost == .rupees(52_000))
+        #expect(summary.stillToPay == .rupees(45_000))
     }
 
-    @Test func aPlanningModeTripOrATripWithNoPlanHasNoSecondaryPlannedFigure() throws {
+    @Test func aPaidItemAndPaidPartsAreNotStillToPay() throws {
+        let app = try makeApp()
+        let trip = try app.createTrip(NewTrip(name: "Spiti Trip", category: "Lifestyle"))
+        let group = try app.addTripPlanItem(trip.id, NewTripPlanItem(description: "Group trip", amount: nil, payments: [
+            NewTripPlanPayment(label: "Advance", amount: .rupees(10_000)), NewTripPlanPayment(label: "Balance", amount: .rupees(28_849)),
+        ]))
+        let advance = try #require(group.payments.first { $0.label == "Advance" })
+        let train = try app.addTripPlanItem(trip.id, NewTripPlanItem(description: "Train", amount: .rupees(6_477)))
+        try app.markTripPlanItemPaid(train.id)
+
+        #expect(try app.tripSummary(trip.id).stillToPay == .rupees(38_849))
+
+        try app.markTripPlanPaymentPaid(advance.id)
+        #expect(try app.tripSummary(trip.id).stillToPay == .rupees(28_849))
+    }
+
+    @Test func whenEverythingIsPaidNothingIsStillToPay() throws {
+        let app = try makeApp()
+        let trip = try app.createTrip(NewTrip(name: "Weekend", category: "Lifestyle"))
+        let stay = try app.addTripPlanItem(trip.id, NewTripPlanItem(description: "Stay", amount: .rupees(8_000)))
+        try app.markTripPlanItemPaid(stay.id)
+
+        #expect(try app.tripSummary(trip.id).stillToPay == .zero)
+    }
+
+    @Test func aPlanningModeTripOrATripWithNoPlanHasNoStillToPayFigure() throws {
         let p = try planning(started: false)
         _ = try p.plan("Flights", idr: 6_000_000)
         let app = try makeApp()
         let unplanned = try app.createTrip(NewTrip(name: "Weekend drive", category: "Lifestyle"))
 
-        #expect(try p.summary().plannedAlongsideNetCost == nil)
-        #expect(try app.tripSummary(unplanned.id).plannedAlongsideNetCost == nil)
+        #expect(try p.summary().stillToPay == nil)
+        #expect(try app.tripSummary(unplanned.id).stillToPay == nil)
     }
 }

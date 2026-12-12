@@ -71,12 +71,13 @@ struct TripsScreen: View {
                                 Text(IndianMoneyFormat.string(summary.netCost)).monospacedDigit()
                                 Text("net cost so far").font(.caption).foregroundStyle(Theme.secondary)
                             }
-                            if let planned = summary.plannedAlongsideNetCost {
+                            if let pending = summary.stillToPay {
                                 VStack(alignment: .trailing, spacing: 0) {
-                                    Text(plannedText(planned, approx: summary))
-                                        .font(.footnote).monospacedDigit().foregroundStyle(Theme.secondary)
-                                        .accessibilityIdentifier("tripRowPlanned")
-                                    Text("planned").font(.caption).foregroundStyle(Theme.secondary)
+                                    Text(stillToPayText(pending, summary))
+                                        .font(.footnote).monospacedDigit()
+                                        .foregroundStyle(pending > .zero ? Theme.red : Theme.green)
+                                        .accessibilityIdentifier("tripRowStillToPay")
+                                    Text("still to pay").font(.caption).foregroundStyle(Theme.secondary)
                                 }
                             }
                         }
@@ -99,9 +100,9 @@ struct TripsScreen: View {
         .accessibilityIdentifier("tripRow")
     }
 
-    private func plannedText(_ planned: Money, approx summary: TripSummary) -> String {
-        let text = model.tripText(planned, summary.trip)
-        return summary.trip.currency == nil ? text : "\(text) ≈ \(IndianMoneyFormat.string(summary.plan.plannedTotalHome))"
+    private func stillToPayText(_ pending: Money, _ summary: TripSummary) -> String {
+        let text = model.tripText(pending, summary.trip)
+        return summary.trip.currency == nil ? text : "\(text) ≈ \(IndianMoneyFormat.string(summary.plan.pendingTotalHome))"
     }
 
     private func amountText(_ text: String, approx summary: TripSummary, _ balance: PersonBalance) -> String {

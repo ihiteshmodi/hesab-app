@@ -506,9 +506,9 @@ public struct TripSummary: Equatable, Sendable {
     public let totals: [ParticipantTotal]
     public let plan: TripPlan
 
-    /// Shown beneath "net cost so far" on the Trips list once a trip has started and has a plan.
-    public var plannedAlongsideNetCost: Money? {
-        !trip.isPlanning && plan.plannedTotal > .zero ? plan.plannedTotal : nil
+    /// Shown beside "net cost so far" on the Trips list once a trip has started and has a plan: what is not paid yet.
+    public var stillToPay: Money? {
+        !trip.isPlanning && plan.plannedTotal > .zero ? plan.pendingTotal : nil
     }
 }
 
