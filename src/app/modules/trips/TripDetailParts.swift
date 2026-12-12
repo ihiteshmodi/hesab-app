@@ -53,8 +53,18 @@ struct TripExpenseDetailScreen: View {
                         }
                     }
                 }
-                if expense.categoryText != nil || !expense.tag.isEmpty || !expense.note.isEmpty {
+                if expense.categoryText != nil || !expense.tag.isEmpty || !expense.note.isEmpty || expense.paymentMethod != nil
+                    || !expense.shop.isEmpty || !expense.spentFor.isEmpty {
                     CardGroup(header: "Details") {
+                        if let method = expense.paymentMethod {
+                            CardRow(title: "Paid with") { Text(method.name).foregroundStyle(Theme.secondary) }
+                        }
+                        if !expense.shop.isEmpty {
+                            CardRow(title: "Shop") { Text(expense.shop).foregroundStyle(Theme.secondary) }
+                        }
+                        if !expense.spentFor.isEmpty {
+                            CardRow(title: "Spent for") { Text(expense.spentFor).foregroundStyle(Theme.secondary) }
+                        }
                         if let category = expense.categoryText {
                             CardRow(title: "Category") { Text(category).foregroundStyle(Theme.secondary) }
                         }

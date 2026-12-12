@@ -77,7 +77,7 @@ struct EntityDetailScreen: View {
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.secondary)
                         .padding(.horizontal, 18).padding(.top, 2)
                         CardGroup {
-                            ForEach(month.expenses, id: \.id) { expense in
+                            ForEach(Array(month.expenses.enumerated()), id: \.offset) { _, expense in
                                 CardRow(title: expense.description) {
                                     Text(IndianMoneyFormat.string(expense.netAmount)).monospacedDigit()
                                 }

@@ -33,6 +33,10 @@ struct TripExpenseSheet: View {
     @State private var category = ""
     @State private var subCategory = ""
     @State private var note = ""
+    /// The card or UPI that paid it; nil means the trip's own method.
+    @State private var method: PaymentMethod?
+    @State private var shop = ""
+    @State private var spentFor = ""
     @State private var kind = SplitKind.equally
     @State private var selected: Set<Participant> = []
     @State private var weights: [Participant: String] = [:]
@@ -68,6 +72,9 @@ struct TripExpenseSheet: View {
         _category = State(initialValue: editing.category)
         _subCategory = State(initialValue: editing.subCategory)
         _note = State(initialValue: editing.note)
+        _method = State(initialValue: editing.paymentMethod)
+        _shop = State(initialValue: editing.shop)
+        _spentFor = State(initialValue: editing.spentFor)
         let equal = TripSplit.isEqual(editing.shares)
         _kind = State(initialValue: equal ? .equally : .amounts)
         _selected = State(initialValue: Set(editing.shares.keys))
@@ -82,6 +89,30 @@ struct TripExpenseSheet: View {
         switch who {
         case .me: "Me"
         case .person(let id): summary.members.first { $0.id == id }?.name ?? "Someone"
+        }
+    }
+
+    /// Only my own card and bank money on a bank-side trip can name a card.
+    private var canChooseMethod: Bool { trip.paymentMethod.source == .bank && paidBy == .me && paidWith == .bank }
+
+    private var methodChoices: [PaymentMethod] { [.upi] + model.cards.map { PaymentMethod.bank($0.name) } }
+
+    private var shopSuggestions: [String] {
+        let typed = shop.trimmingCharacters(in: .whitespaces)
+        guard !typed.isEmpty else { return [] }
+        let found = model.suggestEntities(typed)
+        return found.contains { $0.lowercased() == typed.lowercased() } ? [] : Array(found.prefix(4))
+    }
+
+    /// Picking a known shop brings back the category and the card it was last bought with, which can still be changed.
+    private func applyLastUse(of name: String) {
+        guard let last = model.entityLastUse(name) else { return }
+        if category.isEmpty {
+            category = last.category.category
+            subCategory = last.category.subCategory
+        }
+        if canChooseMethod, last.paymentMethod.source == .bank, methodChoices.contains(last.paymentMethod) {
+            method = last.paymentMethod == trip.paymentMethod ? nil : last.paymentMethod
         }
     }
 
@@ -135,6 +166,16 @@ struct TripExpenseSheet: View {
                         .accessibilityIdentifier("tripPaidWithPicker")
                         .rowPadding()
                     }
+                    if canChooseMethod {
+                        FieldRow("Paid with") {
+                            Picker("Paid with", selection: $method) {
+                                Text("Trip's \(trip.paymentMethod.name)").tag(PaymentMethod?.none)
+                                ForEach(methodChoices.filter { $0 != trip.paymentMethod }, id: \.self) { Text($0.name).tag(Optional($0)) }
+                            }
+                            .labelsHidden()
+                            .accessibilityIdentifier("tripPaymentMethodPicker")
+                        }
+                    }
                     FieldRow("Date") { DatePicker("Date", selection: $date, displayedComponents: .date).labelsHidden() }
                     TripCategoryFields(model: model, category: $category, subCategory: $subCategory)
                     Button { choosingTag = true } label: {
@@ -142,6 +183,13 @@ struct TripExpenseSheet: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("tripTagButton")
+                    TextField("Shop or person (optional)", text: $shop).accessibilityIdentifier("tripShopField").rowPadding()
+                    ForEach(shopSuggestions, id: \.self) { name in
+                        Button { shop = name; applyLastUse(of: name) } label: { Text(name).foregroundStyle(Theme.blue).rowPadding() }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("tripShopSuggestion")
+                    }
+                    TextField("Spent for (leave empty for you)", text: $spentFor).accessibilityIdentifier("tripSpentForField").rowPadding()
                 }
                 CardGroup(
                     header: "Split between",
@@ -356,7 +404,8 @@ struct TripExpenseSheet: View {
         let expense = NewTripExpense(
             description: title, date: CalendarDate(date), amount: MoneyInput.parse(amountText), paidBy: paidBy, paidWith: paidWith,
             split: split(), paidInHome: charge.isEmpty ? nil : MoneyInput.parse(charge), tag: tag,
-            category: category, subCategory: subCategory, note: note, receipt: editing == nil ? receipt : nil
+            category: category, subCategory: subCategory, note: note, receipt: editing == nil ? receipt : nil,
+            paymentMethod: canChooseMethod ? method : nil, shop: shop, spentFor: spentFor
         )
         if let editing {
             errorMessage = model.updateTripExpense(editing.id, expense)

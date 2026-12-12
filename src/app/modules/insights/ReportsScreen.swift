@@ -225,7 +225,8 @@ struct GroupReportScreen: View {
                 let shown = detail.topExpenses(percent: percent, sortedBy: sort)
                 CardGroup(header: (percent >= 100 ? "Expenses" : "Biggest expenses making up \(percent)%") + ", " + sort.title.lowercased(),
                           footer: "Tap an expense to see or change it.") {
-                    ForEach(shown, id: \.id) { expense in
+                    // A trip's payments inside a report share the trip line's id, so rows are told apart by position.
+                    ForEach(Array(shown.enumerated()), id: \.offset) { _, expense in
                         Button { openedExpense = expense.id } label: {
                             CardRow(title: expense.description, subtitle: subtitle(expense)) {
                                 Text(IndianMoneyFormat.string(expense.netAmount)).monospacedDigit()
