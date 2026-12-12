@@ -133,10 +133,19 @@ public enum ExpenseSort: String, CaseIterable, Sendable {
 
 public struct GetSpendingBreakdown: Sendable {
     let expenses: ExpenseRepository
+    let spending: PaymentExpenses
 
     public func callAsFunction(_ period: BreakdownPeriod, by grouping: BreakdownGrouping) throws -> Breakdown {
-        let inPeriod = try expenses.all().filter { Self.contains($0, period) }
+        let inPeriod = try expenses(for: grouping).filter { Self.contains($0, period) }
         return Breakdown(expenses: inPeriod, names: grouping.names)
+    }
+
+    /// A trip is one line for the category, sub-category and tag reports; payment, shop and spent-for reports look inside it.
+    func expenses(for grouping: BreakdownGrouping) throws -> [Expense] {
+        switch grouping {
+        case .paymentMethod, .entity, .spentFor: try spending.all()
+        case .category, .subCategory, .tag: try expenses.all()
+        }
     }
 
     static func contains(_ expense: Expense, _ period: BreakdownPeriod) -> Bool {
@@ -158,7 +167,7 @@ public struct GetCategoryBreakdown: Sendable {
 }
 
 public struct GetGroupBreakdown: Sendable {
-    let expenses: ExpenseRepository
+    let breakdown: GetSpendingBreakdown
 
     /// The expenses behind one row of a report, split by sub-category for a category and by category otherwise.
     /// `only` keeps just the expenses under those split rows; empty keeps everything.
@@ -166,7 +175,7 @@ public struct GetGroupBreakdown: Sendable {
         _ grouping: BreakdownGrouping, _ name: String, _ period: BreakdownPeriod, only: Set<String> = []
     ) throws -> Breakdown {
         let split: (Expense) -> String = grouping == .category ? { $0.subCategory ?? "No sub-category" } : { $0.category }
-        let mine = try expenses.all().filter {
+        let mine = try breakdown.expenses(for: grouping).filter {
             GetSpendingBreakdown.contains($0, period) && grouping.names($0).contains(name) && (only.isEmpty || only.contains(split($0)))
         }
         return Breakdown(expenses: mine, name: split)

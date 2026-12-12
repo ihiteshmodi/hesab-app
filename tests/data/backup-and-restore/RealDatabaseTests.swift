@@ -58,5 +58,10 @@ struct RealDatabaseTests {
         _ = try app.payoutSchemes().sorted(by: .maturity)
         _ = try app.upcomingIncome()
         _ = try app.searchIncome("a")
+        // Looking inside the trips must not change what was spent.
+        let byCategory = try app.spendingBreakdown(.allTime, by: .category).total
+        #expect(try app.spendingBreakdown(.allTime, by: .paymentMethod).total == byCategory)
+        #expect(try app.spendingBreakdown(.allTime, by: .entity).total == byCategory)
+        #expect(try app.spendingBreakdown(.allTime, by: .spentFor).total == byCategory)
     }
 }

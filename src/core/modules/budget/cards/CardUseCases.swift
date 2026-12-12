@@ -31,11 +31,11 @@ public struct UpdateCard: Sendable {
 
 public struct DeleteCard: Sendable {
     let cards: CardRepository
-    let expenses: ExpenseRepository
+    let spending: PaymentExpenses
 
     public func callAsFunction(_ id: Int64) throws {
         let card = try cards.card(id)
-        let count = try expenses.all().filter { $0.paymentMethod == .bank(card.name) }.count
+        let count = try spending.all().filter { $0.paymentMethod == .bank(card.name) }.count
         guard count == 0 else { throw CardError.hasExpenses(name: card.name, count: count) }
         try cards.delete(id)
     }
@@ -51,7 +51,7 @@ public struct GetCards: Sendable {
 
 public struct GetCardBills: Sendable {
     let cards: CardRepository
-    let expenses: ExpenseRepository
+    let spending: PaymentExpenses
     let clock: any DayClock
 
     /// Defaults to the month containing today.
@@ -59,7 +59,7 @@ public struct GetCardBills: Sendable {
         let today = clock.today()
         let month = month ?? today.yearMonth
         return CardBills(
-            month: month, cards: try cards.all(), expenses: try expenses.all(),
+            month: month, cards: try cards.all(), expenses: try spending.all(),
             payments: try cards.allPayments(), today: today
         )
     }
@@ -67,7 +67,7 @@ public struct GetCardBills: Sendable {
 
 public struct GetCardPaymentAmount: Sendable {
     let cards: CardRepository
-    let expenses: ExpenseRepository
+    let spending: PaymentExpenses
 
     public func callAsFunction(_ cardID: Int64, _ month: CalendarDate.YearMonth, upTo: CalendarDate) throws -> Money {
         let card = try cards.card(cardID)
@@ -77,14 +77,14 @@ public struct GetCardPaymentAmount: Sendable {
             throw CardError.cutoffOutOfRange(min: bounds.min, max: bounds.max)
         }
         return CardCycleBook.paymentNeeded(
-            for: card, in: month, upTo: upTo, expenses: try expenses.all(), payments: payments
+            for: card, in: month, upTo: upTo, expenses: try spending.all(), payments: payments
         )
     }
 }
 
 public struct MarkBillPaid: Sendable {
     let cards: CardRepository
-    let expenses: ExpenseRepository
+    let spending: PaymentExpenses
 
     /// Settles the bill up to `upTo` (or the cycle's default due date when omitted).
     public func callAsFunction(_ cardID: Int64, _ month: CalendarDate.YearMonth, upTo: CalendarDate? = nil) throws {
@@ -96,7 +96,7 @@ public struct MarkBillPaid: Sendable {
             throw CardError.cutoffOutOfRange(min: bounds.min, max: bounds.max)
         }
         let needed = CardCycleBook.paymentNeeded(
-            for: card, in: month, upTo: cutoff, expenses: try expenses.all(), payments: payments
+            for: card, in: month, upTo: cutoff, expenses: try spending.all(), payments: payments
         )
         guard needed > .zero else { throw CardError.nothingToPay(card: card.name, month: month.title) }
         try cards.setPaid(needed, cardID: cardID, month: month, paidUpTo: cutoff)

@@ -255,12 +255,16 @@ public struct SaveTripExpense: Sendable {
             guard let existing = book.expenses.first(where: { $0.id == id }) else { throw TripError.notFound(id) }
             try existing.validateEdit(paidBy: new.paidBy, paidWith: paidWith, newGrossHome: charge ?? book.homeValue(amount))
         }
+        // Only my own card and bank money can name a card; the choice is limited to bank-side methods on a bank-side trip.
+        let method = paidWith == .bank && new.paidBy == .me && book.trip.paymentMethod.source == .bank && new.paymentMethod?.source == .bank
+            ? new.paymentMethod : nil
         let tag = new.tag.trimmed
         if !tag.isEmpty { try AddTripTag(trips: store.trips)(tag) }
         let saved = try store.trips.saveExpense(
             id: id, tripID: tripID, description: new.description.trimmed, date: new.date ?? store.clock.today(),
             amount: amount, paidBy: new.paidBy, paidWith: paidWith, shares: shares, paidInHome: charge, tag: tag,
-            category: new.category.trimmed, subCategory: new.subCategory.trimmed, note: new.note.trimmed
+            category: new.category.trimmed, subCategory: new.subCategory.trimmed, note: new.note.trimmed,
+            paymentMethod: method, shop: new.shop.trimmed, spentFor: new.spentFor.trimmed
         )
         if id == nil, let receipt = new.receipt { try store.trips.setReceipt(receipt, of: saved.id) }
         try store.syncMainLedger(tripID)

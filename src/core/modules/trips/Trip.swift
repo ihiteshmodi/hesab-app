@@ -142,12 +142,21 @@ public struct NewTripExpense: Sendable {
     public var subCategory: String
     public var note: String
     public var receipt: Data?
+    /// The card or UPI that paid it, when not the trip's own; only kept for what I paid by card or bank.
+    public var paymentMethod: PaymentMethod?
+    public var shop: String
+    /// Who it was bought for; blank means me.
+    public var spentFor: String
 
     public init(
         description: String, date: CalendarDate? = nil, amount: Money?, paidBy: Participant = .me,
         paidWith: ExpensePayment = .bank, split: SplitMethod, paidInHome: Money? = nil, tag: String = "",
-        category: String = "", subCategory: String = "", note: String = "", receipt: Data? = nil
+        category: String = "", subCategory: String = "", note: String = "", receipt: Data? = nil,
+        paymentMethod: PaymentMethod? = nil, shop: String = "", spentFor: String = ""
     ) {
+        self.paymentMethod = paymentMethod
+        self.shop = shop
+        self.spentFor = spentFor
         self.description = description
         self.date = date
         self.amount = amount
@@ -179,12 +188,20 @@ public struct TripExpense: Equatable, Sendable {
     public let note: String
     public let hasReceipt: Bool
     public let refund: RefundState
+    /// The card or UPI that paid it; nil means the trip's own method.
+    public let paymentMethod: PaymentMethod?
+    public let shop: String
+    public let spentFor: String
 
     public init(
         id: Int64, tripID: Int64, description: String, date: CalendarDate, amount: Money, paidBy: Participant,
         paidWith: ExpensePayment, shares: [Participant: Money], paidInHome: Money?, tag: String, category: String,
-        subCategory: String, note: String, hasReceipt: Bool, refund: RefundState = .notRefundable
+        subCategory: String, note: String, hasReceipt: Bool, refund: RefundState = .notRefundable,
+        paymentMethod: PaymentMethod? = nil, shop: String = "", spentFor: String = ""
     ) {
+        self.paymentMethod = paymentMethod
+        self.shop = shop
+        self.spentFor = spentFor
         self.id = id
         self.tripID = tripID
         self.description = description

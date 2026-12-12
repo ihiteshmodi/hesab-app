@@ -73,11 +73,11 @@ public struct GetEntityLastUse: Sendable {
 
 public struct GetEntityHistory: Sendable {
     let entities: EntityRepository
-    let expenses: ExpenseRepository
+    let spending: PaymentExpenses
 
     public func callAsFunction(_ id: Int64) throws -> EntityHistory {
         let name = try entities.summary(id).name.lowercased()
-        let mine = try expenses.all().filter { $0.entity?.lowercased() == name }
+        let mine = try spending.all().filter { $0.entity?.lowercased() == name }
         let months = Dictionary(grouping: mine, by: { $0.date.yearMonth }).map { month, expenses in
             EntityMonth(
                 month: month, total: expenses.reduce(.zero) { $0 + $1.netAmount },

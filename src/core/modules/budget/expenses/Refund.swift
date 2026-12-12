@@ -104,7 +104,8 @@ extension TripExpense {
         TripExpense(
             id: id, tripID: tripID, description: description, date: date, amount: amount, paidBy: paidBy,
             paidWith: paidWith, shares: shares, paidInHome: paidInHome, tag: tag, category: category,
-            subCategory: subCategory, note: note, hasReceipt: hasReceipt, refund: refund
+            subCategory: subCategory, note: note, hasReceipt: hasReceipt, refund: refund,
+            paymentMethod: paymentMethod, shop: shop, spentFor: spentFor
         )
     }
 }

@@ -485,6 +485,15 @@ public final class AppDatabase: Sendable {
             }
         }
 
+        migrator.registerMigration("v29-trip-expense-card-shop-and-spent-for") { db in
+            try db.alter(table: "trip_expense") { table in
+                table.add(column: "payment_name", .text)
+                table.add(column: "payment_source", .text)
+                table.add(column: "shop", .text).notNull().defaults(to: "")
+                table.add(column: "spent_for", .text).notNull().defaults(to: "")
+            }
+        }
+
         return migrator
     }
 }

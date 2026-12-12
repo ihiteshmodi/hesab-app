@@ -390,7 +390,11 @@ final class TripRepository: Sendable {
                     paidWith: ExpensePayment(rawValue: row["paid_with"]) ?? .bank, shares: mine,
                     paidInHome: (row["paid_in_home_paise"] as Int?).map { Money(paise: $0) },
                     tag: row["tag"], category: row["category"], subCategory: row["sub_category"], note: row["note"],
-                    hasReceipt: withReceipt.contains(id), refund: refund
+                    hasReceipt: withReceipt.contains(id), refund: refund,
+                    paymentMethod: (row["payment_name"] as String?).flatMap { name in
+                        (row["payment_source"] as String?).flatMap(PaymentMethod.Source.init).map { PaymentMethod(name: name, source: $0) }
+                    },
+                    shop: row["shop"] ?? "", spentFor: row["spent_for"] ?? ""
                 )
             }
         }
@@ -408,29 +412,32 @@ final class TripRepository: Sendable {
     func saveExpense(
         id: Int64?, tripID: Int64, description: String, date: CalendarDate, amount: Money, paidBy: Participant,
         paidWith: ExpensePayment, shares: [Participant: Money], paidInHome: Money?, tag: String, category: String,
-        subCategory: String, note: String
+        subCategory: String, note: String, paymentMethod: PaymentMethod?, shop: String, spentFor: String
     ) throws -> TripExpense {
         let savedID = try database.writer.write { db -> Int64 in
             let subCategory = try CategoryRepository.canonicalSub(db, category: category, subCategory) ?? ""
+            let shop = try EntityRepository.canonical(db, shop) ?? ""
             let savedID: Int64
             if let id {
                 try db.execute(sql: """
                     UPDATE trip_expense SET description = ?, date = ?, amount_paise = ?, paid_by = ?, paid_in_home_paise = ?,
-                        paid_with = ?, tag = ?, category = ?, sub_category = ?, note = ? WHERE id = ?
+                        paid_with = ?, tag = ?, category = ?, sub_category = ?, note = ?, payment_name = ?, payment_source = ?,
+                        shop = ?, spent_for = ? WHERE id = ?
                     """, arguments: [
                         description, date.isoString, amount.paise, paidBy.storedID, paidInHome?.paise, paidWith.rawValue, tag,
-                        category, subCategory, note, id,
+                        category, subCategory, note, paymentMethod?.name, paymentMethod?.source.rawValue, shop, spentFor, id,
                     ])
                 try db.execute(sql: "DELETE FROM trip_share WHERE trip_expense_id = ?", arguments: [id])
                 savedID = id
             } else {
                 try db.execute(sql: """
                     INSERT INTO trip_expense (
-                        trip_id, description, date, amount_paise, paid_by, paid_in_home_paise, paid_with, tag, category, sub_category, note
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        trip_id, description, date, amount_paise, paid_by, paid_in_home_paise, paid_with, tag, category, sub_category, note,
+                        payment_name, payment_source, shop, spent_for
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, arguments: [
                         tripID, description, date.isoString, amount.paise, paidBy.storedID, paidInHome?.paise, paidWith.rawValue, tag,
-                        category, subCategory, note,
+                        category, subCategory, note, paymentMethod?.name, paymentMethod?.source.rawValue, shop, spentFor,
                     ])
                 savedID = db.lastInsertedRowID
             }
