@@ -286,7 +286,16 @@ final class NewFeaturesUITests: XCTestCase {
         let picker = app.buttons["tripCategoryPicker"]
         if picker.label.hasSuffix("Choose") { picker.tap(); app.buttons["Home & Utilities"].tap() }
         type(app.textFields["tripNameField"], "Goa weekend")
-        app.switches["tripStartToggle"].coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        let returnKey = app.keyboards.buttons["Return"]
+        if returnKey.exists, returnKey.isHittable { returnKey.tap() }
+        let start = app.switches["tripStartToggle"]
+        var switchedOn = false
+        for _ in 0..<3 where !switchedOn {
+            start.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+            let isOn = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: start)
+            switchedOn = XCTWaiter().wait(for: [isOn], timeout: 3) == .completed
+        }
+        XCTAssertTrue(switchedOn, "the Starts on toggle stayed off")
         app.buttons["saveTripButton"].tap()
 
         let dates = app.staticTexts["tripDates"]
