@@ -50,10 +50,34 @@ Feature: Track refunds on trip expenses and paid plan items
     When I record 2,150 rupees received on "Hotel"
     Then "Hotel" has 0 net cost in both IDR and rupees
 
-  Scenario: Cash and friend-paid trip expenses cannot be marked refundable
-    Given on "Goa weekend" I paid 600 in cash for "Taxi" and Ana paid 1,000 for "Lunch"
-    When I try to mark "Taxi" as refundable
-    Then I see "Cash expenses can't be refunded."
+  Scenario: A cash trip expense I paid can be marked refundable
+    Given on "Goa weekend" I paid 600 in cash for "Taxi"
+    When I mark "Taxi" as refundable
+    Then "Taxi" is pending a refund
+    And "Pending Refunds" lists "Goa weekend · Taxi" for 600
+    And the trip's main ledger entry does not change because cash never moved Left to spend
+
+  Scenario: A refund on a foreign trip cash expense comes back into Trip cash
+    Given an open trip "Bali trip" in IDR at 0.0053 with Trip cash of IDR 1,000,000
+    And I paid IDR 400,000 in cash for "Taxi", worth 2,150 rupees
+    When I mark "Taxi" as refundable and record 1,075 rupees received
+    Then "Taxi" has a net cost of IDR 200,000
+    And Trip cash shows IDR 800,000 with a "Refund received" line of +IDR 200,000 for "Taxi"
+    And "Left to spend" does not change
+
+  Scenario: Undoing a cash refund takes it back out of Trip cash
+    Given the settled cash refund on "Taxi" above
+    When I undo the settlement
+    Then "Taxi" is pending and Trip cash shows IDR 600,000
+
+  Scenario: A cash refund on a home-currency trip changes no cash balance
+    Given an open trip "Goa weekend" where I paid 600 in cash for "Taxi"
+    When I mark "Taxi" as refundable and record 600 received
+    Then "Taxi" has 0 net cost
+    And the trip's main ledger entry and "Left to spend" do not change
+
+  Scenario: Only expenses I paid can be marked refundable
+    Given on "Goa weekend" Ana paid 1,000 for "Lunch"
     When I try to mark "Lunch" as refundable
     Then I see "Only expenses you paid for can be refunded."
 

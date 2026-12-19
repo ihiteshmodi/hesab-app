@@ -70,16 +70,45 @@ Feature: Track refunds and reimbursements
     When she opens "Pending Refunds"
     Then she sees "Nothing pending. Refunds you are waiting for appear here."
 
-  Scenario: Cash expenses cannot be refundable
-    Given a 500 expense paid with "Cash"
-    When Priya tries to mark it as refundable
-    Then she sees "Cash expenses can't be refunded."
+  # Cash expenses follow the same lifecycle as every other expense (pending, settled, undo, unmark).
+  # The refund comes back as cash: Cash in hand rises by the received amount, Left to spend does not move.
 
-  Scenario: A refundable expense cannot be switched to cash
-    Given a pending 500 expense paid by "UPI"
+  Scenario: Priya marks a cash expense as refundable
+    Given a 500 expense paid with "Cash"
+    When Priya marks it as refundable
+    Then it is pending
+    And "Pending refunds" shows 1 expense for 500
+
+  Scenario: A refund on a cash expense comes back into Cash in hand
+    Given Cash in hand shows 1,000 after a pending 500 expense paid with "Cash"
+    When Priya records 300 received
+    Then the expense is settled and its net amount is 200
+    And Cash in hand shows 1,300 with a "Refund received" line of +300 for that expense
+    And "Left to spend" does not change
+
+  Scenario: A full refund on a cash expense puts all the cash back
+    Given Cash in hand shows 1,000 after a pending 500 expense paid with "Cash"
+    When Priya records 500 received
+    Then the expense has net amount 0
+    And Cash in hand shows 1,500
+
+  Scenario: Undoing a cash refund takes the cash back out
+    Given a settled 500 cash expense with 300 received, Cash in hand showing 1,300
+    When Priya undoes the settlement
+    Then the expense is pending
+    And Cash in hand shows 1,000 and the "Refund received" line is gone
+
+  Scenario: A cash refund cannot exceed the amount
+    Given a pending 500 expense paid with "Cash"
+    When Priya records 600 received
+    Then she sees "Received can't be more than 500"
+    And Cash in hand does not change
+
+  Scenario: A refundable expense can be switched to cash and the refund follows the new method
+    Given a settled 500 expense paid by "UPI" with 300 received
     When Priya changes its payment method to "Cash"
-    Then she sees "Unmark it as refundable first. Cash expenses can't be refunded."
-    And the payment method stays "UPI"
+    Then the expense stays settled with 300 received
+    And Cash in hand includes a "Refund received" line of +300
 
   Scenario: A refund on a ledger-paid expense goes back to that ledger
     Given a pending 500 expense paid from the Neighbor ledger which shows 27,500
