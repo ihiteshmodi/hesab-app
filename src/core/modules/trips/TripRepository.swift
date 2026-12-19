@@ -577,7 +577,7 @@ final class TripRepository: Sendable {
                 ))
             }
             let expenses = try Row.fetchAll(db, sql: """
-                SELECT e.id, e.date, e.amount_paise, e.description, t.name AS trip
+                SELECT e.id, e.date, e.amount_paise, e.description, t.name AS trip, e.refund_state, e.received_paise
                 FROM trip_expense e JOIN trip t ON t.id = e.trip_id
                 WHERE t.currency IS NULL AND e.paid_by = 0 AND e.paid_with = 'cash'
                 """)
@@ -586,6 +586,13 @@ final class TripRepository: Sendable {
                     id: row["id"], date: try CalendarDate(isoString: row["date"]),
                     amount: Money(paise: -(row["amount_paise"] as Int)), note: "\(row["trip"] as String): \(row["description"] as String)"
                 ))
+                let received: Int = row["received_paise"] ?? 0
+                if (row["refund_state"] as String?) == "settled", received > 0 {
+                    movements.append(CashAdjustment(
+                        id: row["id"], date: try CalendarDate(isoString: row["date"]), amount: Money(paise: received),
+                        note: "\(row["trip"] as String): refund received for \(row["description"] as String)"
+                    ))
+                }
             }
             return movements
         }

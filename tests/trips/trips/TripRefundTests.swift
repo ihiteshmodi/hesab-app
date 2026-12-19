@@ -209,20 +209,27 @@ struct TripRefundTests {
         #expect(try ledgerEntry(g.app, named: "Goa weekend expenses", in: october) == ledgerBefore)
     }
 
-    @Test func aCashRefundOnAHomeCurrencyTripChangesNoCashBalanceOrLedgerEntry() throws {
+    @Test func aCashRefundOnAHomeCurrencyTripComesBackIntoMainCashInHand() throws {
         let g = try goa()
+        try g.app.setCashInHand(to: .rupees(1_000))
         try cardExpense(g, "Hotel", rupees: 3_000)
         let taxi = try g.app.addTripExpense(g.trip.id, NewTripExpense(
             description: "Taxi", date: day("2026-10-12"), amount: .rupees(600), paidWith: .cash, split: .equal([.me])
         ))
         let ledgerBefore = try ledgerEntry(g.app, named: "Goa weekend expenses", in: october)
+        let cashAfterSpending = try g.app.cashInHand().balance
 
         try g.app.markTripExpenseRefundable(taxi.id)
         try g.app.recordTripExpenseReceived(taxi.id, .rupees(600))
 
         #expect(try reloaded(g.app, g.trip.id, taxi.id).netAmount(in: g.trip) == .zero)
+        #expect(try g.app.cashInHand().balance == cashAfterSpending + .rupees(600))
         #expect(try g.app.tripSummary(g.trip.id).cash.lines.isEmpty)
         #expect(try ledgerEntry(g.app, named: "Goa weekend expenses", in: october) == ledgerBefore)
+
+        try g.app.undoTripExpenseSettlement(taxi.id)
+
+        #expect(try g.app.cashInHand().balance == cashAfterSpending)
     }
 
     @Test func aCashRefundOnAForeignTripComesBackIntoTripCashAndUndoTakesItOut() throws {

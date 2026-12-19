@@ -23,7 +23,7 @@ A cash expense can wait for a refund like any other expense, and the refund come
 |---|---|---|
 | D1 | Cash in hand shows the refund as its own line "Refund received" dated on the expense's date (no refund date is stored today) | medium |
 | D2 | Foreign trip: refund is typed in rupees (as today); Trip cash rises by the same share of the trip-currency amount (received ÷ rupee charge × trip-currency amount) | medium |
-| D3 | Home-currency trips have no cash balance today, so a cash refund there changes no cash balance, only the expense's net cost | high |
+| D3 | Home-currency trips use the main Cash in hand, so a cash refund there raises Cash in hand by the received amount (corrected: the first version wrongly left it unchanged) | high |
 | D4 | Switching a refundable expense to cash is now allowed; the refund follows the new method | high |
 
 ## Open guesses

@@ -70,10 +70,11 @@ Feature: Track refunds on trip expenses and paid plan items
     When I undo the settlement
     Then "Taxi" is pending and Trip cash shows IDR 600,000
 
-  Scenario: A cash refund on a home-currency trip changes no cash balance
-    Given an open trip "Goa weekend" where I paid 600 in cash for "Taxi"
+  Scenario: A cash refund on a home-currency trip comes back into Cash in hand
+    Given an open trip "Goa weekend" where I paid 600 in cash for "Taxi" and Cash in hand shows 400
     When I mark "Taxi" as refundable and record 600 received
     Then "Taxi" has 0 net cost
+    And Cash in hand shows 1,000
     And the trip's main ledger entry and "Left to spend" do not change
 
   Scenario: Only expenses I paid can be marked refundable
