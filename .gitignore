@@ -36,3 +36,6 @@ CLAUDE.md
 # UI test logs and screenshots
 .uitest-logs/
 .shots/
+
+# Local build plan, never committed
+PLAN.md

@@ -79,6 +79,14 @@ Feature: Track refunds and reimbursements
     Then it is pending
     And "Pending refunds" shows 1 expense for 500
 
+  Scenario: A pending cash refund shows everywhere other pending refunds show
+    Given a pending 500 expense paid with "Cash" and a pending 600 order paid by card
+    When Priya opens Activity
+    Then the "Pending refunds" tile shows a red 2
+    When she opens "Pending Refunds"
+    Then she sees both and 1,100 still to come back
+    And she can record the received amount on the cash one from that list
+
   Scenario: A refund on a cash expense comes back into Cash in hand
     Given Cash in hand shows 1,000 after a pending 500 expense paid with "Cash"
     When Priya records 300 received
