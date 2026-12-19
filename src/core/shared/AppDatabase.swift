@@ -494,6 +494,32 @@ public final class AppDatabase: Sendable {
             }
         }
 
+        migrator.registerMigration("v30-cash-deposits-and-trip-cash-pockets") { db in
+            try db.create(table: "cash_deposit") { table in
+                table.autoIncrementedPrimaryKey("id")
+                table.column("date", .text).notNull()
+                table.column("amount_paise", .integer).notNull()
+                table.column("note", .text).notNull()
+            }
+            try db.create(table: "trip_cash_withdrawal") { table in
+                table.autoIncrementedPrimaryKey("id")
+                table.column("trip_id", .integer).notNull().references("trip", onDelete: .cascade)
+                table.column("date", .text).notNull()
+                table.column("currency", .text).notNull()
+                table.column("rupees_paise", .integer).notNull()
+                table.column("received_paise", .integer).notNull()
+            }
+            try db.create(table: "trip_cash_exchange") { table in
+                table.autoIncrementedPrimaryKey("id")
+                table.column("trip_id", .integer).notNull().references("trip", onDelete: .cascade)
+                table.column("date", .text).notNull()
+                table.column("from_currency", .text).notNull()
+                table.column("from_paise", .integer).notNull()
+                table.column("to_currency", .text).notNull()
+                table.column("to_paise", .integer).notNull()
+            }
+        }
+
         return migrator
     }
 }

@@ -19,7 +19,7 @@ public struct MonthBudget: Equatable, Sendable {
     public let pendingRefundsEverywhere: PendingRefundTotal
 
     init(
-        allExpenses: [Expense], allIncome: [IncomeEntry], allRepayments: [Repayment],
+        allExpenses: [Expense], allIncome: [IncomeEntry], allRepayments: [Repayment], allDeposits: [CashDeposit] = [],
         preferences: Preferences, month: CalendarDate.YearMonth, pendingTripItems: [PendingRefundItem] = []
     ) {
         let expensesInMonth = allExpenses
@@ -48,7 +48,8 @@ public struct MonthBudget: Equatable, Sendable {
             .reduce(Money.zero) { $0 + $1.amount }
         let savings = allIncome.filter { !$0.kind.addsToLeftToSpend }.reduce(Money.zero) { $0 + $1.amount }
         let repaid = allRepayments.filter { !$0.fromCash }.reduce(Money.zero) { $0 + $1.amount }
-        self.leftToSpend = moneyIn - savings - repaid - allExpenses.reduce(.zero) { $0 + bankSpend($1) }
+        let deposited = allDeposits.reduce(Money.zero) { $0 + $1.amount }
+        self.leftToSpend = moneyIn + deposited - savings - repaid - allExpenses.reduce(.zero) { $0 + bankSpend($1) }
         self.hasNoEntriesAtAll = allExpenses.isEmpty && allIncome.isEmpty
         self.refundsThisMonth = RefundSummary(expenses: expensesInMonth)
         let pending = PendingRefunds(allExpenses: allExpenses, tripItems: pendingTripItems)
@@ -95,6 +96,7 @@ public struct GetMonthBudget: Sendable {
     let expenses: ExpenseRepository
     let income: IncomeRepository
     let repayments: BorrowingRepository
+    let cash: CashAdjustmentRepository
     let settings: SettingsRepository
     let trips: TripStore
     let clock: any DayClock
@@ -103,7 +105,7 @@ public struct GetMonthBudget: Sendable {
     public func callAsFunction(for month: CalendarDate.YearMonth? = nil) throws -> MonthBudget {
         MonthBudget(
             allExpenses: try expenses.all(), allIncome: try income.all(), allRepayments: try repayments.all(),
-            preferences: Preferences(stored: try settings.all()), month: month ?? clock.today().yearMonth,
+            allDeposits: try cash.deposits(), preferences: Preferences(stored: try settings.all()), month: month ?? clock.today().yearMonth,
             pendingTripItems: try trips.pendingRefundItems()
         )
     }

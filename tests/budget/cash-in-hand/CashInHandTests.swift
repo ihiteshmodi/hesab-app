@@ -145,6 +145,70 @@ struct CashInHandTests {
         #expect(!cash.lines.contains { $0.kind == .refundReceived })
     }
 
+    @Test func withdrawingFromTheCashScreenKeepsTheCashAndListsAnExpense() throws {
+        let app = try appWithTwentyThousandInTheBank()
+
+        try app.withdrawCash(.rupees(5_000), note: "")
+
+        let cash = try app.cashInHand()
+        #expect(cash.balance == .rupees(5_000))
+        #expect(cash.lines.map(\.description) == ["Cash withdrawn"])
+        #expect(try app.monthBudget().leftToSpend == .rupees(15_000))
+        #expect(try app.monthBudget().expenses.map(\.paymentMethod) == [.cashWithdrawal])
+    }
+
+    @Test func depositingCashRaisesLeftToSpendAndLowersCashWithoutBeingIncomeOrSpending() throws {
+        let app = try appWithTwentyThousandInTheBank()
+        try app.withdrawCash(.rupees(5_000), note: "")
+        let before = try app.monthBudget()
+
+        try app.depositCash(.rupees(2_000), note: "")
+
+        let cash = try app.cashInHand()
+        #expect(cash.balance == .rupees(3_000))
+        #expect(cash.lines.last?.kind == .deposited)
+        #expect(cash.lines.last?.amount == .rupees(-2_000))
+        let after = try app.monthBudget()
+        #expect(after.leftToSpend == .rupees(17_000))
+        #expect(after.incomeThisMonth == before.incomeThisMonth)
+        #expect(after.spentThisMonth == before.spentThisMonth)
+    }
+
+    @Test func aDepositCanBeChangedAndDeleted() throws {
+        let app = try appWithTwentyThousandInTheBank()
+        try app.withdrawCash(.rupees(5_000), note: "")
+        try app.depositCash(.rupees(2_000), note: "")
+        let id = try #require(try app.cashInHand().lines.last?.depositID)
+
+        try app.updateCashDeposit(id, amount: .rupees(1_000), note: "Bank trip", on: day("2026-10-30"))
+        #expect(try app.cashInHand().balance == .rupees(4_000))
+
+        try app.deleteCashDeposit(id)
+        #expect(try app.cashInHand().balance == .rupees(5_000))
+        #expect(try app.monthBudget().leftToSpend == .rupees(15_000))
+    }
+
+    @Test func aDepositLargerThanTheCashHeldSavesWithAWarning() throws {
+        let app = try makeApp()
+        try app.setCashInHand(to: .rupees(1_000))
+
+        try app.depositCash(.rupees(1_500), note: "")
+
+        let cash = try app.cashInHand()
+        #expect(cash.balance == .rupees(-500))
+        #expect(cash.warning == "You have spent 500 more cash than you have recorded.")
+    }
+
+    @Test func withdrawingOrDepositingNothingIsRefused() throws {
+        let app = try makeApp()
+
+        let withdraw = #expect(throws: CashError.self) { try app.withdrawCash(.zero, note: "") }
+        let deposit = #expect(throws: CashError.self) { try app.depositCash(nil, note: "") }
+
+        #expect(withdraw?.message == "Enter an amount above 0")
+        #expect(deposit?.message == "Enter an amount above 0")
+    }
+
     @Test func deletingACashExpenseReturnsTheCash() throws {
         let app = try appWithTwentyThousandInTheBank()
         try withdraw(app, 10_000, keep: true)

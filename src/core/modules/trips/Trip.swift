@@ -192,13 +192,16 @@ public struct TripExpense: Equatable, Sendable {
     public let paymentMethod: PaymentMethod?
     public let shop: String
     public let spentFor: String
+    /// What the cash behind a cash expense cost in the home currency; worked out by the trip book, never stored.
+    public let cashCostHome: Money?
 
     public init(
         id: Int64, tripID: Int64, description: String, date: CalendarDate, amount: Money, paidBy: Participant,
         paidWith: ExpensePayment, shares: [Participant: Money], paidInHome: Money?, tag: String, category: String,
         subCategory: String, note: String, hasReceipt: Bool, refund: RefundState = .notRefundable,
-        paymentMethod: PaymentMethod? = nil, shop: String = "", spentFor: String = ""
+        paymentMethod: PaymentMethod? = nil, shop: String = "", spentFor: String = "", cashCostHome: Money? = nil
     ) {
+        self.cashCostHome = cashCostHome
         self.paymentMethod = paymentMethod
         self.shop = shop
         self.spentFor = spentFor
@@ -452,13 +455,43 @@ public struct PersonBalance: Equatable, Sendable {
 }
 
 public struct TripCashLine: Equatable, Sendable {
-    public enum Kind: Sendable { case adjustment, receivedFromFriend, paidToFriend, expense, refundReceived }
+    public enum Kind: Sendable { case adjustment, receivedFromFriend, paidToFriend, expense, refundReceived, withdrawn, exchangedIn, exchangedOut }
 
     public let kind: Kind
     public let date: CalendarDate
     public let description: String
     public let amount: Money
     public let runningBalance: Money
+    /// Set on lines that can be deleted from the cash list.
+    public let withdrawalID: Int64?
+    public let exchangeID: Int64?
+}
+
+/// Cash drawn for a trip: rupees paid and the foreign cash received.
+public struct TripCashWithdrawal: Equatable, Sendable {
+    public let id: Int64
+    public let date: CalendarDate
+    public let currency: String
+    public let rupees: Money
+    public let received: Money
+}
+
+/// One currency changed into another by hand: what I gave and what I got.
+public struct TripCashExchange: Equatable, Sendable {
+    public let id: Int64
+    public let date: CalendarDate
+    public let fromCurrency: String
+    public let gave: Money
+    public let toCurrency: String
+    public let got: Money
+}
+
+/// Cash held in one currency on a trip, and what it cost in the home currency.
+public struct TripCashPocket: Equatable, Sendable {
+    public let currency: String
+    public let cash: TripCash
+    /// What the cash still held cost in the home currency.
+    public let rupeeCost: Money
 }
 
 /// Cash held in the trip's currency.
@@ -518,6 +551,8 @@ public struct TripSummary: Equatable, Sendable {
     /// Paid extra in full settlements, in the home currency.
     public let extraReceivedHome: Money
     public let cash: TripCash
+    /// The trip-currency pocket first, then every other currency held, empty for a home-currency trip.
+    public let pockets: [TripCashPocket]
     public let spendByTag: [TagSpend]
     public let spendByCategory: [CategorySpend]
     public let totals: [ParticipantTotal]
@@ -579,6 +614,9 @@ public enum TripError: Error, Equatable, Sendable {
     case notFound(Int64)
     case nothingToSettle(String)
     case noTripCash
+    case currencyMissing
+    case sameCurrency
+    case notEnoughCash(String, Money)
     case tagMissing
     case tagIsDefault(String)
     case endBeforeStart
@@ -616,6 +654,9 @@ public enum TripError: Error, Equatable, Sendable {
         case .itemsMismatch(let amount): "The items and extra must add up to \(IndianMoneyFormat.plain(amount))"
         case .notFound: "That trip no longer exists."
         case .noTripCash: "This trip is in your home currency, so it uses your main Cash in Hand."
+        case .currencyMissing: "Enter a currency"
+        case .sameCurrency: "Choose two different currencies"
+        case .notEnoughCash(let currency, let held): "You only hold \(currency) \(IndianMoneyFormat.plain(held))"
         case .tagMissing: "Enter a tag"
         case .tagIsDefault(let name): "\(name) is a default tag and stays"
         case .endBeforeStart: "The trip can't end before it starts."

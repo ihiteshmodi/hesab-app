@@ -4,6 +4,7 @@ public extension TripExpense {
     /// What the whole expense originally cost in the home currency: the card's own charge when given, else the trip rate.
     func grossHome(in trip: Trip) -> Money {
         if let paidInHome { return paidInHome }
+        if let cashCostHome { return cashCostHome }
         guard trip.currency != nil, let rate = trip.rate else { return amount }
         return TripBook.rounded(Decimal(amount.paise) * rate)
     }
@@ -26,10 +27,11 @@ public extension TripExpense {
 
     /// What the expense costs in the home currency after any settled refund.
     func netHome(in trip: Trip) -> Money {
-        if refundsInTripCurrency(in: trip), case .settled = refund, let rate = trip.rate {
-            return TripBook.rounded(Decimal(netAmount(in: trip).paise) * rate)
-        }
         let gross = grossHome(in: trip)
+        if refundsInTripCurrency(in: trip), case .settled = refund {
+            guard amount > .zero else { return .zero }
+            return TripBook.rounded(Decimal(gross.paise) * Decimal(netAmount(in: trip).paise) / Decimal(amount.paise))
+        }
         guard case .settled(let received) = refund else { return gross }
         return received >= gross ? .zero : gross - received
     }
@@ -84,8 +86,10 @@ struct TripBook {
     let settlements: [TripSettlement]
     let cashAdjustments: [CashAdjustment]
     let planItems: [TripPlanItem]
+    var withdrawals: [TripCashWithdrawal] = []
+    var exchanges: [TripCashExchange] = []
 
-    private var isForeign: Bool { trip.currency != nil }
+    var isForeign: Bool { trip.currency != nil }
 
     /// A trip-currency amount at the trip rate, in the home currency.
     func homeValue(_ amount: Money) -> Money {
@@ -147,6 +151,7 @@ struct TripBook {
         for settlement in settlements where settlement.method == .bank {
             total = settlement.direction == .iPaidThem ? total + settlement.received : total - settlement.received
         }
+        for withdrawal in withdrawals { total = total + withdrawal.rupees }
         return total
     }
 
@@ -154,7 +159,7 @@ struct TripBook {
     var netCost: Money {
         var total = Money.zero
         for expense in expenses where expense.paidBy == .me {
-            total = total + (expense.paidWith == .bank ? home(of: expense) : homeValue(expense.netAmount(in: trip)))
+            total = total + home(of: expense)
         }
         for settlement in settlements {
             let value = homeAmount(of: settlement)
@@ -163,38 +168,9 @@ struct TripBook {
         return total
     }
 
+    /// The trip-currency pocket; a home-currency trip has none.
     var cash: TripCash {
-        struct Movement { let kind: TripCashLine.Kind; let date: CalendarDate; let text: String; let amount: Money; let order: Int }
-        guard isForeign else { return TripCash(balance: .zero, warning: nil, lines: []) }
-        var movements = cashAdjustments.map { Movement(kind: .adjustment, date: $0.date, text: $0.note, amount: $0.amount, order: Int($0.id)) }
-        for settlement in settlements where settlement.method == .cashTrip {
-            let who = name(of: .person(settlement.personID))
-            let received = settlement.direction == .theyPaidMe
-            movements.append(Movement(
-                kind: received ? .receivedFromFriend : .paidToFriend, date: settlement.date,
-                text: received ? "\(who) paid me" : "Paid \(who)",
-                amount: received ? settlement.received : .zero - settlement.received, order: Int(settlement.id)
-            ))
-        }
-        for expense in expenses where expense.paidBy == .me && expense.paidWith == .cash {
-            movements.append(Movement(kind: .expense, date: expense.date, text: expense.description, amount: .zero - expense.amount, order: Int(expense.id)))
-            let refunded = expense.amount - expense.netAmount(in: trip)
-            if refunded > .zero {
-                movements.append(Movement(kind: .refundReceived, date: expense.date, text: "Refund received: \(expense.description)", amount: refunded, order: Int(expense.id)))
-            }
-        }
-        let rank: (TripCashLine.Kind) -> Int = { $0 == .adjustment ? 0 : $0 == .expense ? 2 : $0 == .refundReceived ? 3 : 1 }
-        movements.sort { ($0.date, rank($0.kind), $0.order) < ($1.date, rank($1.kind), $1.order) }
-        var running = Money.zero
-        let lines = movements.map { movement -> TripCashLine in
-            running = running + movement.amount
-            return TripCashLine(kind: movement.kind, date: movement.date, description: movement.text, amount: movement.amount, runningBalance: running)
-        }
-        return TripCash(
-            balance: running,
-            warning: running < .zero ? "You have spent \(IndianMoneyFormat.plain(.zero - running)) more cash than you have recorded." : nil,
-            lines: lines
-        )
+        pockets.first { $0.currency == trip.currency }?.cash ?? TripCash(balance: .zero, warning: nil, lines: [])
     }
 
     func statement(for personID: Int64) -> PersonStatement? {
@@ -291,7 +267,7 @@ struct TripBook {
             myShare: expenses.reduce(.zero) { $0 + ($1.netShares(in: trip)[.me] ?? .zero) }, totalSpentHome: expenses.reduce(.zero) { $0 + home(of: $1) },
             myShareHome: expenses.reduce(.zero) { $0 + homeShare(of: $1, .me) }, ledgerAmount: ledgerAmount, netCost: netCost,
             receivedBankHome: bank, receivedCashHome: cashHome, receivedCashTrip: cashTrip, writtenOffHome: homeValue(cost),
-            extraReceivedHome: homeValue(gain), cash: cash, spendByTag: spendByTag,
+            extraReceivedHome: homeValue(gain), cash: cash, pockets: pockets, spendByTag: spendByTag,
             spendByCategory: Self.byCategory(expenses.map { ($0.category, $0.netAmount(in: trip)) }), totals: totals, plan: plan()
         )
     }

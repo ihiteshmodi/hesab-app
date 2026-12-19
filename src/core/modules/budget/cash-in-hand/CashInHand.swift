@@ -1,5 +1,5 @@
 public struct CashLine: Equatable, Sendable {
-    public enum Kind: Sendable { case withdrawalKept, adjustment, borrowed, repaid, expense, refundReceived }
+    public enum Kind: Sendable { case withdrawalKept, adjustment, borrowed, repaid, expense, refundReceived, deposited }
 
     public let kind: Kind
     public let date: CalendarDate
@@ -8,6 +8,16 @@ public struct CashLine: Equatable, Sendable {
     public let runningBalance: Money
     /// Set for cash added by hand, the only lines changed or deleted from the cash list.
     public let adjustmentID: Int64?
+    /// Set for cash put back in the bank, which can be changed or deleted from the cash list.
+    public let depositID: Int64?
+}
+
+/// Cash put back in the bank: not income and not an expense.
+public struct CashDeposit: Equatable, Sendable {
+    public let id: Int64
+    public let date: CalendarDate
+    public let amount: Money
+    public let note: String
 }
 
 public struct CashInHand: Equatable, Sendable {
@@ -17,11 +27,13 @@ public struct CashInHand: Equatable, Sendable {
     public let lines: [CashLine]
 
     init(
-        expenses: [Expense], adjustments: [CashAdjustment], borrowings: [IncomeEntry] = [], repayments: [Repayment] = []
+        expenses: [Expense], adjustments: [CashAdjustment], borrowings: [IncomeEntry] = [], repayments: [Repayment] = [],
+        deposits: [CashDeposit] = []
     ) {
         struct Movement {
             let kind: CashLine.Kind; let date: CalendarDate; let description: String; let amount: Money; let id: Int64
             var adjustmentID: Int64? = nil
+            var depositID: Int64? = nil
         }
         var movements: [Movement] = expenses.flatMap { expense -> [Movement] in
             if expense.keptAsCash {
@@ -38,6 +50,9 @@ public struct CashInHand: Equatable, Sendable {
         movements += adjustments.map {
             Movement(kind: .adjustment, date: $0.date, description: $0.note, amount: $0.amount, id: $0.id, adjustmentID: $0.editable ? $0.id : nil)
         }
+        movements += deposits.map {
+            Movement(kind: .deposited, date: $0.date, description: $0.note, amount: .zero - $0.amount, id: $0.id, depositID: $0.id)
+        }
         let cashLoans = borrowings.filter { $0.kind == .borrowed && $0.viaCash }
         movements += cashLoans.map {
             Movement(kind: .borrowed, date: $0.date, description: "Borrowed from \($0.note)", amount: $0.amount, id: $0.id)
@@ -50,7 +65,7 @@ public struct CashInHand: Equatable, Sendable {
             switch $0 {
             case .withdrawalKept: 0
             case .adjustment, .borrowed: 1
-            case .repaid, .expense: 2
+            case .repaid, .expense, .deposited: 2
             case .refundReceived: 3
             }
         }
@@ -61,7 +76,7 @@ public struct CashInHand: Equatable, Sendable {
             running = running + $0.amount
             return CashLine(
                 kind: $0.kind, date: $0.date, description: $0.description, amount: $0.amount, runningBalance: running,
-                adjustmentID: $0.adjustmentID
+                adjustmentID: $0.adjustmentID, depositID: $0.depositID
             )
         }
         balance = running

@@ -20,6 +20,10 @@ public final class BudgetApp: Sendable {
     public let addCash: AddCash
     public let updateCashAdjustment: UpdateCashAdjustment
     public let deleteCashAdjustment: DeleteCashAdjustment
+    public let withdrawCash: WithdrawCash
+    public let depositCash: DepositCash
+    public let updateCashDeposit: UpdateCashDeposit
+    public let deleteCashDeposit: DeleteCashDeposit
     public let updateRepayment: UpdateRepayment
     public let updatePlannedItem: UpdatePlannedItem
     public let updateLedgerEntry: UpdateLedgerEntry
@@ -150,6 +154,10 @@ public final class BudgetApp: Sendable {
     public let updateTripSettlement: UpdateTripSettlement
     public let deleteTripSettlement: DeleteTripSettlement
     public let setTripCash: SetTripCash
+    public let recordTripCashWithdrawal: RecordTripCashWithdrawal
+    public let recordTripCashExchange: RecordTripCashExchange
+    public let deleteTripCashWithdrawal: DeleteTripCashWithdrawal
+    public let deleteTripCashExchange: DeleteTripCashExchange
     public let startTrip: StartTrip
     public let addTripPlanItem: AddTripPlanItem
     public let updateTripPlanItem: UpdateTripPlanItem
@@ -187,11 +195,15 @@ public final class BudgetApp: Sendable {
         addCash = AddCash(adjustments: cash, clock: clock)
         updateCashAdjustment = UpdateCashAdjustment(adjustments: cash)
         deleteCashAdjustment = DeleteCashAdjustment(adjustments: cash)
+        depositCash = DepositCash(adjustments: cash, clock: clock)
+        updateCashDeposit = UpdateCashDeposit(adjustments: cash)
+        deleteCashDeposit = DeleteCashDeposit(adjustments: cash)
         updateRepayment = UpdateRepayment(income: income, borrowings: borrowingBook)
         updateLedgerEntry = UpdateLedgerEntry(ledgers: ledgerBook, expenses: expenses)
         renameLedger = RenameLedger(ledgers: ledgerBook)
         setCashInHand = SetCashInHand(expenses: expenses, adjustments: cash, trips: tripBook, income: income, repayments: borrowingBook, clock: clock)
         addExpense = AddExpense(expenses: expenses, clock: clock)
+        withdrawCash = WithdrawCash(add: addExpense)
         updateExpense = UpdateExpense(expenses: expenses, clock: clock)
         deleteExpense = DeleteExpense(expenses: expenses)
         expense = GetExpense(expenses: expenses)
@@ -203,7 +215,7 @@ public final class BudgetApp: Sendable {
         addIncome = AddIncome(income: income, clock: clock)
         updateIncome = UpdateIncome(income: income, clock: clock)
         deleteIncome = DeleteIncome(income: income)
-        monthBudget = GetMonthBudget(expenses: expenses, income: income, repayments: borrowingBook, settings: settingsBook, trips: tripStore, clock: clock)
+        monthBudget = GetMonthBudget(expenses: expenses, income: income, repayments: borrowingBook, cash: cash, settings: settingsBook, trips: tripStore, clock: clock)
         let cardBook = CardRepository(database: database)
         addCard = AddCard(cards: cardBook)
         updateCard = UpdateCard(cards: cardBook)
@@ -338,6 +350,10 @@ public final class BudgetApp: Sendable {
         updateTripSettlement = UpdateTripSettlement(store: tripStore, record: recordTripSettlement)
         deleteTripSettlement = DeleteTripSettlement(store: tripStore)
         setTripCash = SetTripCash(store: tripStore)
+        recordTripCashWithdrawal = RecordTripCashWithdrawal(store: tripStore)
+        recordTripCashExchange = RecordTripCashExchange(store: tripStore)
+        deleteTripCashWithdrawal = DeleteTripCashWithdrawal(store: tripStore)
+        deleteTripCashExchange = DeleteTripCashExchange(store: tripStore)
         startTrip = StartTrip(trips: tripBook)
         addTripPlanItem = AddTripPlanItem(trips: tripBook)
         updateTripPlanItem = UpdateTripPlanItem(trips: tripBook)

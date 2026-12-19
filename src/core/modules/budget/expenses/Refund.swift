@@ -98,7 +98,16 @@ extension TripExpense {
             id: id, tripID: tripID, description: description, date: date, amount: amount, paidBy: paidBy,
             paidWith: paidWith, shares: shares, paidInHome: paidInHome, tag: tag, category: category,
             subCategory: subCategory, note: note, hasReceipt: hasReceipt, refund: refund,
-            paymentMethod: paymentMethod, shop: shop, spentFor: spentFor
+            paymentMethod: paymentMethod, shop: shop, spentFor: spentFor, cashCostHome: cashCostHome
+        )
+    }
+
+    func valued(atCashCost cost: Money) -> TripExpense {
+        TripExpense(
+            id: id, tripID: tripID, description: description, date: date, amount: amount, paidBy: paidBy,
+            paidWith: paidWith, shares: shares, paidInHome: paidInHome, tag: tag, category: category,
+            subCategory: subCategory, note: note, hasReceipt: hasReceipt, refund: refund,
+            paymentMethod: paymentMethod, shop: shop, spentFor: spentFor, cashCostHome: cost
         )
     }
 }

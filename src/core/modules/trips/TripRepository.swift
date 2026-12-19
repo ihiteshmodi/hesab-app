@@ -557,6 +557,76 @@ final class TripRepository: Sendable {
         }
     }
 
+    func withdrawals(of tripID: Int64) throws -> [TripCashWithdrawal] {
+        try database.writer.read { db in
+            try Row.fetchAll(db, sql: "SELECT * FROM trip_cash_withdrawal WHERE trip_id = ? ORDER BY id", arguments: [tripID]).map {
+                TripCashWithdrawal(
+                    id: $0["id"], date: try CalendarDate(isoString: $0["date"]), currency: $0["currency"],
+                    rupees: Money(paise: $0["rupees_paise"]), received: Money(paise: $0["received_paise"])
+                )
+            }
+        }
+    }
+
+    func addWithdrawal(tripID: Int64, date: CalendarDate, currency: String, rupees: Money, received: Money) throws {
+        try database.writer.write { db in
+            try db.execute(sql: """
+                INSERT INTO trip_cash_withdrawal (trip_id, date, currency, rupees_paise, received_paise) VALUES (?, ?, ?, ?, ?)
+                """, arguments: [tripID, date.isoString, currency, rupees.paise, received.paise])
+        }
+    }
+
+    func tripID(ofWithdrawal id: Int64) throws -> Int64 {
+        try database.writer.read { db in
+            guard let value = try Int64.fetchOne(db, sql: "SELECT trip_id FROM trip_cash_withdrawal WHERE id = ?", arguments: [id]) else {
+                throw TripError.notFound(id)
+            }
+            return value
+        }
+    }
+
+    func deleteWithdrawal(_ id: Int64) throws {
+        try database.writer.write { db in
+            try db.execute(sql: "DELETE FROM trip_cash_withdrawal WHERE id = ?", arguments: [id])
+            guard db.changesCount > 0 else { throw TripError.notFound(id) }
+        }
+    }
+
+    func exchanges(of tripID: Int64) throws -> [TripCashExchange] {
+        try database.writer.read { db in
+            try Row.fetchAll(db, sql: "SELECT * FROM trip_cash_exchange WHERE trip_id = ? ORDER BY id", arguments: [tripID]).map {
+                TripCashExchange(
+                    id: $0["id"], date: try CalendarDate(isoString: $0["date"]), fromCurrency: $0["from_currency"],
+                    gave: Money(paise: $0["from_paise"]), toCurrency: $0["to_currency"], got: Money(paise: $0["to_paise"])
+                )
+            }
+        }
+    }
+
+    func addExchange(tripID: Int64, date: CalendarDate, from: String, gave: Money, to: String, got: Money) throws {
+        try database.writer.write { db in
+            try db.execute(sql: """
+                INSERT INTO trip_cash_exchange (trip_id, date, from_currency, from_paise, to_currency, to_paise) VALUES (?, ?, ?, ?, ?, ?)
+                """, arguments: [tripID, date.isoString, from, gave.paise, to, got.paise])
+        }
+    }
+
+    func tripID(ofExchange id: Int64) throws -> Int64 {
+        try database.writer.read { db in
+            guard let value = try Int64.fetchOne(db, sql: "SELECT trip_id FROM trip_cash_exchange WHERE id = ?", arguments: [id]) else {
+                throw TripError.notFound(id)
+            }
+            return value
+        }
+    }
+
+    func deleteExchange(_ id: Int64) throws {
+        try database.writer.write { db in
+            try db.execute(sql: "DELETE FROM trip_cash_exchange WHERE id = ?", arguments: [id])
+            guard db.changesCount > 0 else { throw TripError.notFound(id) }
+        }
+    }
+
     /// Rupee notes that moved through trips, as movements of the main Cash in Hand.
     func homeCashMovements() throws -> [CashAdjustment] {
         try database.writer.read { db in

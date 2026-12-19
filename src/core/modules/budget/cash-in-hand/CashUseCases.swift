@@ -8,7 +8,7 @@ public struct GetCashInHand: Sendable {
     public func callAsFunction() throws -> CashInHand {
         CashInHand(
             expenses: try expenses.all(), adjustments: try adjustments.all() + trips.homeCashMovements(),
-            borrowings: try income.all(), repayments: try repayments.all()
+            borrowings: try income.all(), repayments: try repayments.all(), deposits: try adjustments.deposits()
         )
     }
 }
@@ -65,9 +65,52 @@ public struct SetCashInHand: Sendable {
     public func callAsFunction(to target: Money) throws {
         let current = CashInHand(
             expenses: try expenses.all(), adjustments: try adjustments.all() + trips.homeCashMovements(),
-            borrowings: try income.all(), repayments: try repayments.all()
+            borrowings: try income.all(), repayments: try repayments.all(), deposits: try adjustments.deposits()
         ).balance
         guard target != current else { return }
         try adjustments.add(date: clock.today(), amount: target - current, note: "Adjustment")
     }
+}
+
+/// Takes cash out of the bank to keep: the existing "Cash Withdrawal, kept as cash in hand" expense.
+public struct WithdrawCash: Sendable {
+    let add: AddExpense
+
+    @discardableResult
+    public func callAsFunction(_ amount: Money?, note: String, on date: CalendarDate? = nil) throws -> Expense {
+        guard let amount, amount > .zero else { throw CashError.amountMissingOrZero }
+        let title = note.trimmed
+        return try add(NewExpense(
+            date: date, description: title.isEmpty ? "Cash withdrawn" : title, amount: amount, category: "Miscellaneous",
+            paymentMethod: .cashWithdrawal, keepAsCash: true
+        ))
+    }
+}
+
+/// Puts cash back in the bank: cash in hand goes down and left to spend goes up. Not income, not an expense.
+public struct DepositCash: Sendable {
+    let adjustments: CashAdjustmentRepository
+    let clock: any DayClock
+
+    public func callAsFunction(_ amount: Money?, note: String, on date: CalendarDate? = nil) throws {
+        guard let amount, amount > .zero else { throw CashError.amountMissingOrZero }
+        let title = note.trimmed
+        try adjustments.addDeposit(date: date ?? clock.today(), amount: amount, note: title.isEmpty ? "Cash deposited" : title)
+    }
+}
+
+public struct UpdateCashDeposit: Sendable {
+    let adjustments: CashAdjustmentRepository
+
+    public func callAsFunction(_ id: Int64, amount: Money?, note: String, on date: CalendarDate) throws {
+        guard let amount, amount > .zero else { throw CashError.amountMissingOrZero }
+        let title = note.trimmed
+        try adjustments.updateDeposit(id, date: date, amount: amount, note: title.isEmpty ? "Cash deposited" : title)
+    }
+}
+
+public struct DeleteCashDeposit: Sendable {
+    let adjustments: CashAdjustmentRepository
+
+    public func callAsFunction(_ id: Int64) throws { try adjustments.deleteDeposit(id) }
 }

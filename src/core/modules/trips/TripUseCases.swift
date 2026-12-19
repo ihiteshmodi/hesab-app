@@ -9,14 +9,15 @@ struct TripStore: Sendable {
         TripBook(
             trip: try trips.trip(tripID), people: try trips.people(of: tripID), groups: try trips.groups(of: tripID),
             expenses: try trips.expenses(of: tripID), settlements: try trips.settlements(of: tripID),
-            cashAdjustments: try trips.cashAdjustments(of: tripID), planItems: try trips.planItems(of: tripID)
-        )
+            cashAdjustments: try trips.cashAdjustments(of: tripID), planItems: try trips.planItems(of: tripID),
+            withdrawals: try trips.withdrawals(of: tripID), exchanges: try trips.exchanges(of: tripID)
+        ).valuingCash()
     }
 
     func pendingRefundItems() throws -> [PendingRefundItem] {
         var found: [(date: CalendarDate, id: Int64, item: PendingRefundItem)] = []
         for trip in try trips.trips() {
-            for expense in try trips.expenses(of: trip.id) where expense.refund == .pending {
+            for expense in try book(trip.id).expenses where expense.refund == .pending {
                 found.append((
                     expense.date, expense.id,
                     PendingRefundItem(
@@ -459,6 +460,61 @@ public struct DeleteTripSettlement: Sendable {
         let tripID = try store.trips.tripID(ofSettlement: id)
         try store.trips.deleteSettlement(id)
         try store.syncMainLedger(tripID)
+    }
+}
+
+public struct RecordTripCashWithdrawal: Sendable {
+    let store: TripStore
+
+    /// Cash drawn for a foreign trip: the rupees paid left the bank and the foreign cash joins that currency's pocket.
+    public func callAsFunction(
+        _ tripID: Int64, currency: String? = nil, rupeesPaid: Money?, received: Money?, on date: CalendarDate? = nil
+    ) throws {
+        let book = try store.book(tripID)
+        guard let tripCurrency = book.trip.currency else { throw TripError.noTripCash }
+        guard let rupeesPaid, rupeesPaid > .zero, let received, received > .zero else { throw TripError.amountMissingOrZero }
+        let code = (currency ?? tripCurrency).trimmed.uppercased()
+        guard !code.isEmpty else { throw TripError.currencyMissing }
+        try store.trips.addWithdrawal(tripID: tripID, date: date ?? store.clock.today(), currency: code, rupees: rupeesPaid, received: received)
+        try store.syncMainLedger(tripID)
+    }
+}
+
+public struct RecordTripCashExchange: Sendable {
+    let store: TripStore
+
+    /// One currency changed into another: nothing moves in the bank, and the rupee cost of the cash goes with it.
+    public func callAsFunction(
+        _ tripID: Int64, from: String, gave: Money?, to: String, got: Money?, on date: CalendarDate? = nil
+    ) throws {
+        let book = try store.book(tripID)
+        guard book.trip.currency != nil else { throw TripError.noTripCash }
+        let source = from.trimmed.uppercased(), target = to.trimmed.uppercased()
+        guard !source.isEmpty, !target.isEmpty else { throw TripError.currencyMissing }
+        guard source != target else { throw TripError.sameCurrency }
+        guard let gave, gave > .zero, let got, got > .zero else { throw TripError.amountMissingOrZero }
+        let held = book.pockets.first { $0.currency == source }?.cash.balance ?? .zero
+        guard gave <= held else { throw TripError.notEnoughCash(source, max(held, .zero)) }
+        try store.trips.addExchange(tripID: tripID, date: date ?? store.clock.today(), from: source, gave: gave, to: target, got: got)
+    }
+}
+
+public struct DeleteTripCashWithdrawal: Sendable {
+    let store: TripStore
+
+    public func callAsFunction(_ id: Int64) throws {
+        let tripID = try store.trips.tripID(ofWithdrawal: id)
+        try store.trips.deleteWithdrawal(id)
+        try store.syncMainLedger(tripID)
+    }
+}
+
+public struct DeleteTripCashExchange: Sendable {
+    let store: TripStore
+
+    public func callAsFunction(_ id: Int64) throws {
+        _ = try store.trips.tripID(ofExchange: id)
+        try store.trips.deleteExchange(id)
     }
 }
 
