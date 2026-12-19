@@ -151,7 +151,14 @@ struct TripExpenseRefundSection: View {
 
     private var footerText: String? {
         guard trip.currency != nil, expense.refund != .notRefundable else { return nil }
+        if inTripCurrency { return "Enter the cash that came back, in \(trip.currency ?? "")." }
         return "Enter what came back in \(model.preferences.homeCurrency), matching your card or bank statement."
+    }
+
+    private var inTripCurrency: Bool { expense.refundsInTripCurrency(in: trip) }
+
+    private func refundText(_ money: Money) -> String {
+        inTripCurrency ? model.tripText(money, trip) : IndianMoneyFormat.string(money)
     }
 
     var body: some View {
@@ -163,7 +170,8 @@ struct TripExpenseRefundSection: View {
             case .pending:
                 if trip.currency != nil {
                     CardRow(title: "Expected back", titleColor: Theme.secondary) {
-                        Text(IndianMoneyFormat.string(expense.grossHome(in: trip))).monospacedDigit()
+                        Text(inTripCurrency ? model.tripText(expense.amount, trip) : IndianMoneyFormat.string(expense.grossHome(in: trip)))
+                            .monospacedDigit()
                     }
                 }
                 receivedField
@@ -173,7 +181,7 @@ struct TripExpenseRefundSection: View {
                     .accessibilityIdentifier("unmarkTripRefundableButton")
             case .settled(let received):
                 CardRow(title: "Received", titleColor: Theme.secondary) {
-                    Text(IndianMoneyFormat.string(received)).monospacedDigit()
+                    Text(refundText(received)).monospacedDigit()
                 }
                 receivedField
                 action("Change Received Amount") { record() }
@@ -191,7 +199,7 @@ struct TripExpenseRefundSection: View {
 
     private var receivedField: some View {
         TextField(
-            trip.currency == nil ? "Amount received" : "Amount received (\(model.preferences.homeCurrency))",
+            trip.currency == nil ? "Amount received" : "Amount received (\(inTripCurrency ? trip.currency ?? "" : model.preferences.homeCurrency))",
             text: $receivedText
         )
         .keyboardType(.decimalPad)

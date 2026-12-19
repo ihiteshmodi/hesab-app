@@ -8,8 +8,27 @@ public extension TripExpense {
         return TripBook.rounded(Decimal(amount.paise) * rate)
     }
 
+    /// Cash spent abroad is refunded in the trip currency (the notes handed back); every other refund is in the home currency.
+    func refundsInTripCurrency(in trip: Trip) -> Bool { trip.currency != nil && paidWith == .cash }
+
+    var settledAmount: Money? {
+        if case .settled(let received) = refund { return received }
+        return nil
+    }
+
+    /// The refund received, re-expressed when an edit moves the expense between cash abroad and everything else.
+    func refundReceived(convertedToTripCurrency toTrip: Bool, in trip: Trip) -> Money? {
+        guard let received = settledAmount else { return nil }
+        guard toTrip != refundsInTripCurrency(in: trip), let rate = trip.rate, rate > 0 else { return received }
+        let value = toTrip ? Decimal(received.paise) / rate : Decimal(received.paise) * rate
+        return TripBook.rounded(value)
+    }
+
     /// What the expense costs in the home currency after any settled refund.
     func netHome(in trip: Trip) -> Money {
+        if refundsInTripCurrency(in: trip), case .settled = refund, let rate = trip.rate {
+            return TripBook.rounded(Decimal(netAmount(in: trip).paise) * rate)
+        }
         let gross = grossHome(in: trip)
         guard case .settled(let received) = refund else { return gross }
         return received >= gross ? .zero : gross - received
@@ -17,6 +36,9 @@ public extension TripExpense {
 
     /// What the expense costs in the trip currency after any settled refund.
     func netAmount(in trip: Trip) -> Money {
+        if refundsInTripCurrency(in: trip), case .settled(let received) = refund {
+            return received >= amount ? .zero : amount - received
+        }
         guard case .settled(let received) = refund, received > .zero else { return amount }
         let net = netHome(in: trip)
         guard net > .zero else { return .zero }

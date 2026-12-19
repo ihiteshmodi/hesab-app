@@ -70,10 +70,10 @@ extension TripExpense {
         return with(refund: .pending)
     }
 
-    func receiving(_ received: Money, maxHome: Money) throws -> TripExpense {
+    func receiving(_ received: Money, max: Money) throws -> TripExpense {
         guard refund != .notRefundable else { throw RefundError.notRefundable }
         guard received >= .zero else { throw RefundError.receivedNegative }
-        guard received <= maxHome else { throw RefundError.receivedMoreThan(maxHome) }
+        guard received <= max else { throw RefundError.receivedMoreThan(max) }
         return with(refund: .settled(received: received))
     }
 
@@ -87,9 +87,10 @@ extension TripExpense {
         return with(refund: .notRefundable)
     }
 
-    func validateEdit(paidBy newPaidBy: Participant, paidWith newPaidWith: ExpensePayment, newGrossHome: Money) throws {
+    /// `received` and `newMax` are in the unit the refund will have after the edit.
+    func validateEdit(paidBy newPaidBy: Participant, received: Money?, newMax: Money) throws {
         if refund != .notRefundable, newPaidBy != .me { throw RefundError.paidBySomeoneElseNeedsUnmarkingFirst }
-        if case .settled(let received) = refund, received > newGrossHome { throw RefundError.receivedMoreThan(newGrossHome) }
+        if let received, received > newMax { throw RefundError.receivedMoreThan(newMax) }
     }
 
     private func with(refund: RefundState) -> TripExpense {

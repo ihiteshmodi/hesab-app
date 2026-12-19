@@ -251,9 +251,15 @@ public struct SaveTripExpense: Sendable {
 
         let paidWith = new.paidBy == .me ? new.paidWith : .bank
         let charge = paidWith == .bank && book.trip.currency != nil && new.paidBy == .me ? new.paidInHome : nil
+        var convertedRefund: RefundState?
         if let id {
             guard let existing = book.expenses.first(where: { $0.id == id }) else { throw TripError.notFound(id) }
-            try existing.validateEdit(paidBy: new.paidBy, paidWith: paidWith, newGrossHome: charge ?? book.homeValue(amount))
+            let refundsInTripCurrency = book.trip.currency != nil && paidWith == .cash
+            let received = existing.refundReceived(convertedToTripCurrency: refundsInTripCurrency, in: book.trip)
+            try existing.validateEdit(
+                paidBy: new.paidBy, received: received, newMax: refundsInTripCurrency ? amount : charge ?? book.homeValue(amount)
+            )
+            convertedRefund = received.flatMap { $0 == existing.settledAmount ? nil : RefundState.settled(received: $0) }
         }
         // Only my own card and bank money can name a card; the choice is limited to bank-side methods on a bank-side trip.
         let method = paidWith == .bank && new.paidBy == .me && book.trip.paymentMethod.source == .bank && new.paymentMethod?.source == .bank
@@ -266,6 +272,7 @@ public struct SaveTripExpense: Sendable {
             category: new.category.trimmed, subCategory: new.subCategory.trimmed, note: new.note.trimmed,
             paymentMethod: method, shop: new.shop.trimmed, spentFor: new.spentFor.trimmed
         )
+        if let id, let convertedRefund { try store.trips.setExpenseRefund(id, convertedRefund) }
         if id == nil, let receipt = new.receipt { try store.trips.setReceipt(receipt, of: saved.id) }
         try store.syncMainLedger(tripID)
         return try store.trips.expenses(of: tripID).first { $0.id == saved.id }!
@@ -319,7 +326,9 @@ public struct RecordTripExpenseReceived: Sendable {
         let tripID = try store.trips.tripID(ofExpense: id)
         let book = try store.book(tripID)
         guard let existing = book.expenses.first(where: { $0.id == id }) else { throw TripError.notFound(id) }
-        let updated = try existing.receiving(received, maxHome: existing.grossHome(in: book.trip))
+        let updated = try existing.receiving(
+            received, max: existing.refundsInTripCurrency(in: book.trip) ? existing.amount : existing.grossHome(in: book.trip)
+        )
         try store.trips.setExpenseRefund(id, updated.refund)
         try store.syncMainLedger(tripID)
     }

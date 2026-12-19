@@ -59,11 +59,19 @@ Feature: Track refunds on trip expenses and paid plan items
 
   Scenario: A refund on a foreign trip cash expense comes back into Trip cash
     Given an open trip "Bali trip" in IDR at 0.0053 with Trip cash of IDR 1,000,000
-    And I paid IDR 400,000 in cash for "Taxi", worth 2,120 rupees
-    When I mark "Taxi" as refundable and record 1,060 rupees received
+    And I paid IDR 400,000 in cash for "Taxi"
+    When I mark "Taxi" as refundable and record IDR 200,000 received
     Then "Taxi" has a net cost of IDR 200,000
     And Trip cash shows IDR 800,000 with a "Refund received" line of +IDR 200,000 for "Taxi"
     And "Left to spend" does not change
+
+  # Cash abroad is paid and refunded in the trip currency, so the amount is typed in it, not in rupees.
+  Scenario: A foreign trip cash refund is typed in the trip currency and Trip cash rises by exactly that
+    Given I paid IDR 123,457 in cash for "Taxi" on "Bali trip"
+    When I mark "Taxi" as refundable and record IDR 100,001 received
+    Then Trip cash rises by exactly IDR 100,001 and "Taxi" has a net cost of IDR 23,456
+    When I try to record IDR 123,458 received
+    Then I see "Received can't be more than 1,23,457"
 
   Scenario: Undoing a cash refund takes it back out of Trip cash
     Given the settled cash refund on "Taxi" above

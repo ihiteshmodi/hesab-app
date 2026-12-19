@@ -241,7 +241,7 @@ struct TripRefundTests {
         let ledgerBefore = try ledgerEntry(b.app, named: "Bali trip expenses", in: october)
 
         try b.app.markTripExpenseRefundable(taxi.id)
-        try b.app.recordTripExpenseReceived(taxi.id, .rupees(1_060))
+        try b.app.recordTripExpenseReceived(taxi.id, .rupees(200_000))
 
         let summary = try b.summary()
         #expect(summary.expenses.first { $0.id == taxi.id }?.netAmount(in: b.trip) == .rupees(200_000))
@@ -256,6 +256,38 @@ struct TripRefundTests {
 
         #expect(try b.summary().cash.balance == .rupees(600_000))
         #expect(!(try b.summary().cash.lines.contains { $0.kind == .refundReceived }))
+    }
+
+    @Test func aForeignCashRefundIsTypedInTripCurrencyAndComesBackExactly() throws {
+        let b = try bali()
+        try b.app.setTripCash(b.trip.id, to: .rupees(1_000_000))
+        let taxi = try b.app.addTripExpense(b.trip.id, NewTripExpense(
+            description: "Taxi", date: day("2026-10-12"), amount: .rupees(123_457), paidWith: .cash, split: .equal([.me])
+        ))
+        try b.app.markTripExpenseRefundable(taxi.id)
+
+        let tooMuch = #expect(throws: RefundError.self) { try b.app.recordTripExpenseReceived(taxi.id, .rupees(123_458)) }
+        #expect(tooMuch?.message == "Received can't be more than 1,23,457")
+
+        try b.app.recordTripExpenseReceived(taxi.id, .rupees(100_001))
+
+        #expect(try b.summary().cash.balance == .rupees(1_000_000 - 123_457 + 100_001))
+        #expect(try b.summary().expenses.first { $0.id == taxi.id }?.netAmount(in: b.trip) == .rupees(23_456))
+    }
+
+    @Test func switchingAForeignCardRefundToCashKeepsItsWorthInTripCurrency() throws {
+        let b = try bali()
+        let dinner = try b.iPaid("Dinner", idr: 400_000, card: 2_120)
+        try b.app.markTripExpenseRefundable(dinner.id)
+        try b.app.recordTripExpenseReceived(dinner.id, .rupees(1_060))
+
+        try b.app.updateTripExpense(dinner.id, NewTripExpense(
+            description: "Dinner", date: day("2026-10-12"), amount: .rupees(400_000), paidWith: .cash, split: .equal([.me])
+        ))
+
+        let saved = try #require(try b.summary().expenses.first { $0.id == dinner.id })
+        #expect(saved.refund == .settled(received: .rupees(200_000)))
+        #expect(saved.netAmount(in: b.trip) == .rupees(200_000))
     }
 
     @Test func aTripExpenseAFriendPaidCannotBeMarkedRefundable() throws {
