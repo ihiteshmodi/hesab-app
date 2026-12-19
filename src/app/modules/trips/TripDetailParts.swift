@@ -321,6 +321,31 @@ struct TripCashScreen: View {
     let model: BudgetViewModel
     let tripID: Int64
     @State private var setting = false
+    @State private var withdrawing = false
+    @State private var exchanging = false
+    @State private var errorMessage: String?
+
+    private func text(_ money: Money, _ currency: String, _ trip: Trip) -> String {
+        currency == trip.currency ? model.tripText(money, trip) : "\(currency) \(IndianMoneyFormat.plain(money))"
+    }
+
+    private func lineRow(_ line: TripCashLine, currency: String, trip: Trip) -> some View {
+        CardRow(title: line.description, subtitle: line.date.shortTitle) {
+            VStack(alignment: .trailing) {
+                Text((line.amount >= .zero ? "+ " : "− ") + text(line.amount < .zero ? .zero - line.amount : line.amount, currency, trip))
+                    .monospacedDigit()
+                Text(text(line.runningBalance, currency, trip)).font(.footnote).foregroundStyle(Theme.secondary).monospacedDigit()
+            }
+        }
+        .contextMenu {
+            if let id = line.withdrawalID {
+                Button("Delete Withdrawal", systemImage: "trash", role: .destructive) { errorMessage = model.deleteTripCashWithdrawal(id) }
+            }
+            if let id = line.exchangeID {
+                Button("Delete Exchange", systemImage: "trash", role: .destructive) { errorMessage = model.deleteTripCashExchange(id) }
+            }
+        }
+    }
 
     var body: some View {
         if let summary = model.tripSummary(tripID) {
@@ -336,20 +361,32 @@ struct TripCashScreen: View {
                     .frame(maxWidth: .infinity)
                     if let warning = summary.cash.warning { Text(warning).foregroundStyle(Theme.orange) }
                 }
+                if let errorMessage { Text(errorMessage).foregroundStyle(Theme.red).padding(.horizontal, 18) }
                 CardGroup(header: "Where it went") {
                     if summary.cash.lines.isEmpty {
-                        Text("Nothing yet. Set what you are holding, or take cash from a friend.").foregroundStyle(Theme.secondary).rowPadding()
+                        Text("Nothing yet. Withdraw cash, set what you are holding, or take cash from a friend.").foregroundStyle(Theme.secondary).rowPadding()
                     }
                     ForEach(Array(summary.cash.lines.enumerated()), id: \.offset) { _, line in
-                        CardRow(title: line.description, subtitle: line.date.shortTitle) {
-                            VStack(alignment: .trailing) {
-                                Text((line.amount >= .zero ? "+ " : "− ") + model.tripText(line.amount < .zero ? .zero - line.amount : line.amount, trip))
-                                    .monospacedDigit()
-                                Text(model.tripText(line.runningBalance, trip)).font(.footnote).foregroundStyle(Theme.secondary).monospacedDigit()
-                            }
+                        lineRow(line, currency: trip.currency ?? "", trip: trip)
+                    }
+                }
+                ForEach(Array(summary.pockets.dropFirst()), id: \.currency) { pocket in
+                    CardGroup(header: "\(pocket.currency) cash", footer: "Exchange it into \(trip.currency ?? "the trip currency") to spend it.") {
+                        CardRow(title: "Holding") {
+                            Text(text(pocket.cash.balance, pocket.currency, trip)).monospacedDigit()
+                        }
+                        CardRow(title: "Cost in \(model.preferences.homeCurrency)") {
+                            Text(IndianMoneyFormat.string(pocket.rupeeCost)).monospacedDigit()
+                        }
+                        ForEach(Array(pocket.cash.lines.enumerated()), id: \.offset) { _, line in
+                            lineRow(line, currency: pocket.currency, trip: trip)
                         }
                     }
                 }
+                Button("Withdraw Cash") { withdrawing = true }.buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("tripWithdrawCashButton")
+                Button("Exchange Cash") { exchanging = true }.buttonStyle(GreyButtonStyle(tint: Theme.blue))
+                    .accessibilityIdentifier("tripExchangeCashButton")
             }
             .cardNavigation("Trip Cash")
             .toolbar {
@@ -358,6 +395,115 @@ struct TripCashScreen: View {
                 }
             }
             .sheet(isPresented: $setting) { SetTripCashSheet(model: model, tripID: tripID) }
+            .sheet(isPresented: $withdrawing) { TripWithdrawCashSheet(model: model, tripID: tripID, tripCurrency: trip.currency ?? "") }
+            .sheet(isPresented: $exchanging) {
+                TripExchangeCashSheet(
+                    model: model, tripID: tripID, tripCurrency: trip.currency ?? "",
+                    heldCurrency: summary.pockets.dropFirst().first?.currency ?? ""
+                )
+            }
+        }
+    }
+}
+
+/// Cash drawn for a trip: the rupees paid and the foreign cash received, both as seen on the receipt.
+private struct TripWithdrawCashSheet: View {
+    let model: BudgetViewModel
+    let tripID: Int64
+    let tripCurrency: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var currency: String
+    @State private var rupeesText = ""
+    @State private var receivedText = ""
+    @State private var date = Date()
+    @State private var errorMessage: String?
+
+    init(model: BudgetViewModel, tripID: Int64, tripCurrency: String) {
+        self.model = model
+        self.tripID = tripID
+        self.tripCurrency = tripCurrency
+        _currency = State(initialValue: tripCurrency)
+    }
+
+    var body: some View {
+        NavigationStack {
+            CardScreen {
+                CardGroup(footer: "The rupees count in this trip's line in your main ledger, so Left to spend goes down.") {
+                    TextField("Currency you received", text: $currency).textInputAutocapitalization(.characters).rowPadding()
+                        .accessibilityIdentifier("tripWithdrawCurrencyField")
+                    TextField("Rupees paid", text: $rupeesText).keyboardType(.decimalPad).rowPadding()
+                        .accessibilityIdentifier("tripWithdrawRupeesField")
+                    TextField("Cash received", text: $receivedText).keyboardType(.decimalPad).rowPadding()
+                        .accessibilityIdentifier("tripWithdrawReceivedField")
+                    FieldRow("Date") { DatePicker("Date", selection: $date, displayedComponents: .date).labelsHidden() }
+                }
+                if let errorMessage { Text(errorMessage).foregroundStyle(Theme.red).padding(.horizontal, 18) }
+            }
+            .cardNavigation("Withdraw Cash")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        errorMessage = model.recordTripCashWithdrawal(
+                            tripID, currency: currency, rupeesText: rupeesText, receivedText: receivedText, on: CalendarDate(date)
+                        )
+                        if errorMessage == nil { dismiss() }
+                    }
+                    .accessibilityIdentifier("saveTripWithdrawButton")
+                }
+            }
+        }
+    }
+}
+
+/// One currency changed into another by hand: what I gave and what I got.
+private struct TripExchangeCashSheet: View {
+    let model: BudgetViewModel
+    let tripID: Int64
+    @Environment(\.dismiss) private var dismiss
+    @State private var from: String
+    @State private var to: String
+    @State private var gaveText = ""
+    @State private var gotText = ""
+    @State private var date = Date()
+    @State private var errorMessage: String?
+
+    init(model: BudgetViewModel, tripID: Int64, tripCurrency: String, heldCurrency: String) {
+        self.model = model
+        self.tripID = tripID
+        _from = State(initialValue: heldCurrency)
+        _to = State(initialValue: tripCurrency)
+    }
+
+    var body: some View {
+        NavigationStack {
+            CardScreen {
+                CardGroup(footer: "Nothing changes in your bank. The rupees the cash cost move to the new currency.") {
+                    TextField("Currency I gave", text: $from).textInputAutocapitalization(.characters).rowPadding()
+                        .accessibilityIdentifier("tripExchangeFromField")
+                    TextField("Amount I gave", text: $gaveText).keyboardType(.decimalPad).rowPadding()
+                        .accessibilityIdentifier("tripExchangeGaveField")
+                    TextField("Currency I got", text: $to).textInputAutocapitalization(.characters).rowPadding()
+                        .accessibilityIdentifier("tripExchangeToField")
+                    TextField("Amount I got", text: $gotText).keyboardType(.decimalPad).rowPadding()
+                        .accessibilityIdentifier("tripExchangeGotField")
+                    FieldRow("Date") { DatePicker("Date", selection: $date, displayedComponents: .date).labelsHidden() }
+                }
+                if let errorMessage { Text(errorMessage).foregroundStyle(Theme.red).padding(.horizontal, 18) }
+            }
+            .cardNavigation("Exchange Cash")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        errorMessage = model.recordTripCashExchange(
+                            tripID, from: from, gaveText: gaveText, to: to, gotText: gotText, on: CalendarDate(date)
+                        )
+                        if errorMessage == nil { dismiss() }
+                    }
+                    .accessibilityIdentifier("saveTripExchangeButton")
+                }
+            }
         }
     }
 }

@@ -320,6 +320,29 @@ final class BudgetViewModel {
     }
     func setTripCash(_ tripID: Int64, text: String) -> String? { run { try app.setTripCash(tripID, to: MoneyInput.parse(text)) } }
 
+    func recordTripCashWithdrawal(
+        _ tripID: Int64, currency: String, rupeesText: String, receivedText: String, on date: CalendarDate
+    ) -> String? {
+        run {
+            try app.recordTripCashWithdrawal(
+                tripID, currency: currency, rupeesPaid: MoneyInput.parse(rupeesText), received: MoneyInput.parse(receivedText), on: date
+            )
+        }
+    }
+
+    func recordTripCashExchange(
+        _ tripID: Int64, from: String, gaveText: String, to: String, gotText: String, on date: CalendarDate
+    ) -> String? {
+        run {
+            try app.recordTripCashExchange(
+                tripID, from: from, gave: MoneyInput.parse(gaveText), to: to, got: MoneyInput.parse(gotText), on: date
+            )
+        }
+    }
+
+    func deleteTripCashWithdrawal(_ id: Int64) -> String? { run { try app.deleteTripCashWithdrawal(id) } }
+    func deleteTripCashExchange(_ id: Int64) -> String? { run { try app.deleteTripCashExchange(id) } }
+
     func updateTripSettlement(
         _ id: Int64, personID: Int64, _ direction: SettlementDirection, amountText: String, method: SettlementMethod,
         rateText: String, fullSettlement: Bool, on date: CalendarDate
@@ -559,6 +582,20 @@ final class BudgetViewModel {
     func addCash(amountText: String, title: String, date: CalendarDate) -> String? {
         run { try app.addCash(MoneyInput.parse(amountText), note: title, on: date) }
     }
+
+    func withdrawCash(amountText: String, title: String, date: CalendarDate) -> String? {
+        run { try app.withdrawCash(MoneyInput.parse(amountText), note: title, on: date) }
+    }
+
+    func depositCash(amountText: String, title: String, date: CalendarDate) -> String? {
+        run { try app.depositCash(MoneyInput.parse(amountText), note: title, on: date) }
+    }
+
+    func updateCashDeposit(_ id: Int64, amountText: String, title: String, date: CalendarDate) -> String? {
+        run { try app.updateCashDeposit(id, amount: MoneyInput.parse(amountText), note: title, on: date) }
+    }
+
+    func deleteCashDeposit(_ id: Int64) -> String? { run { try app.deleteCashDeposit(id) } }
 
     /// Writes the export into a fresh temporary folder; the screen hands it to the share sheet.
     func exportData() -> (file: URL?, error: String?) {
