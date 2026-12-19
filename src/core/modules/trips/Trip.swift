@@ -452,7 +452,7 @@ public struct PersonBalance: Equatable, Sendable {
 }
 
 public struct TripCashLine: Equatable, Sendable {
-    public enum Kind: Sendable { case adjustment, receivedFromFriend, paidToFriend, expense }
+    public enum Kind: Sendable { case adjustment, receivedFromFriend, paidToFriend, expense, refundReceived }
 
     public let kind: Kind
     public let date: CalendarDate

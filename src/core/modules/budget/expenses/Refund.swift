@@ -5,8 +5,6 @@ public enum RefundState: Equatable, Sendable {
 }
 
 public enum RefundError: Error, Equatable, Sendable {
-    case cashCannotBeRefunded
-    case cashNeedsUnmarkingFirst
     case paidBySomeoneElse
     case paidBySomeoneElseNeedsUnmarkingFirst
     case notRefundable
@@ -16,8 +14,6 @@ public enum RefundError: Error, Equatable, Sendable {
 
     public var message: String {
         switch self {
-        case .cashCannotBeRefunded: "Cash expenses can't be refunded."
-        case .cashNeedsUnmarkingFirst: "Unmark it as refundable first. Cash expenses can't be refunded."
         case .paidBySomeoneElse: "Only expenses you paid for can be refunded."
         case .paidBySomeoneElseNeedsUnmarkingFirst: "Unmark it as refundable first. Only expenses you paid for can be refunded."
         case .notRefundable: "Mark it as refundable first."
@@ -31,7 +27,6 @@ public enum RefundError: Error, Equatable, Sendable {
 /// The refund lifecycle: not refundable, pending, settled. Each arrow is one method; the others throw.
 extension Expense {
     func markedRefundable() throws -> Expense {
-        guard paymentMethod.source != .cash else { throw RefundError.cashCannotBeRefunded }
         guard refund == .notRefundable else { return self }
         return with(refund: .pending)
     }
@@ -55,7 +50,6 @@ extension Expense {
 
     /// An edit keeps the refund state, but may not break its rules.
     func edited(to edit: Expense) throws -> Expense {
-        if refund != .notRefundable, edit.paymentMethod.source == .cash { throw RefundError.cashNeedsUnmarkingFirst }
         if case .settled(let received) = refund, received > edit.amount { throw RefundError.receivedMoreThan(edit.amount) }
         return edit.with(refund: refund)
     }
@@ -72,7 +66,6 @@ extension Expense {
 extension TripExpense {
     func markedRefundable() throws -> TripExpense {
         guard paidBy == .me else { throw RefundError.paidBySomeoneElse }
-        guard paidWith != .cash else { throw RefundError.cashCannotBeRefunded }
         guard refund == .notRefundable else { return self }
         return with(refund: .pending)
     }
@@ -96,7 +89,6 @@ extension TripExpense {
 
     func validateEdit(paidBy newPaidBy: Participant, paidWith newPaidWith: ExpensePayment, newGrossHome: Money) throws {
         if refund != .notRefundable, newPaidBy != .me { throw RefundError.paidBySomeoneElseNeedsUnmarkingFirst }
-        if refund != .notRefundable, newPaidWith == .cash { throw RefundError.cashNeedsUnmarkingFirst }
         if case .settled(let received) = refund, received > newGrossHome { throw RefundError.receivedMoreThan(newGrossHome) }
     }
 

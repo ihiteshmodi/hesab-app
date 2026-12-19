@@ -156,8 +156,12 @@ struct TripBook {
         }
         for expense in expenses where expense.paidBy == .me && expense.paidWith == .cash {
             movements.append(Movement(kind: .expense, date: expense.date, text: expense.description, amount: .zero - expense.amount, order: Int(expense.id)))
+            let refunded = expense.amount - expense.netAmount(in: trip)
+            if refunded > .zero {
+                movements.append(Movement(kind: .refundReceived, date: expense.date, text: "Refund received: \(expense.description)", amount: refunded, order: Int(expense.id)))
+            }
         }
-        let rank: (TripCashLine.Kind) -> Int = { $0 == .adjustment ? 0 : $0 == .expense ? 2 : 1 }
+        let rank: (TripCashLine.Kind) -> Int = { $0 == .adjustment ? 0 : $0 == .expense ? 2 : $0 == .refundReceived ? 3 : 1 }
         movements.sort { ($0.date, rank($0.kind), $0.order) < ($1.date, rank($1.kind), $1.order) }
         var running = Money.zero
         let lines = movements.map { movement -> TripCashLine in

@@ -93,6 +93,58 @@ struct CashInHandTests {
         #expect(cash.warning == "You have spent 350 more cash than you have recorded.")
     }
 
+    @Test func aCashRefundComesBackAsItsOwnLineAndLeavesLeftToSpendAlone() throws {
+        let app = try makeApp()
+        try app.setCashInHand(to: .rupees(1_500))
+        let chai = try spendCash(app, 500)
+        try app.markRefundable(chai.id!)
+        let leftBefore = try app.monthBudget().leftToSpend
+
+        try app.recordReceived(chai.id!, .rupees(300))
+
+        let cash = try app.cashInHand()
+        #expect(cash.balance == .rupees(1_300))
+        #expect(cash.lines.last?.kind == .refundReceived)
+        #expect(cash.lines.last?.amount == .rupees(300))
+        #expect(cash.lines.last?.description == "Refund received: Chai")
+        #expect(try app.monthBudget().leftToSpend == leftBefore)
+    }
+
+    @Test func aFullCashRefundPutsAllTheCashBack() throws {
+        let app = try makeApp()
+        try app.setCashInHand(to: .rupees(1_500))
+        let chai = try spendCash(app, 500)
+        try app.markRefundable(chai.id!)
+
+        try app.recordReceived(chai.id!, .rupees(500))
+
+        #expect(try app.cashInHand().balance == .rupees(1_500))
+    }
+
+    @Test func receivingNothingAddsNoRefundLine() throws {
+        let app = try makeApp()
+        let chai = try spendCash(app, 500)
+        try app.markRefundable(chai.id!)
+
+        try app.recordReceived(chai.id!, .zero)
+
+        #expect(try app.cashInHand().lines.map(\.kind) == [.expense])
+    }
+
+    @Test func undoingACashRefundTakesTheCashBackOut() throws {
+        let app = try makeApp()
+        try app.setCashInHand(to: .rupees(1_500))
+        let chai = try spendCash(app, 500)
+        try app.markRefundable(chai.id!)
+        try app.recordReceived(chai.id!, .rupees(300))
+
+        try app.undoSettlement(chai.id!)
+
+        let cash = try app.cashInHand()
+        #expect(cash.balance == .rupees(1_000))
+        #expect(!cash.lines.contains { $0.kind == .refundReceived })
+    }
+
     @Test func deletingACashExpenseReturnsTheCash() throws {
         let app = try appWithTwentyThousandInTheBank()
         try withdraw(app, 10_000, keep: true)

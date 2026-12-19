@@ -59,8 +59,8 @@ Feature: Track refunds on trip expenses and paid plan items
 
   Scenario: A refund on a foreign trip cash expense comes back into Trip cash
     Given an open trip "Bali trip" in IDR at 0.0053 with Trip cash of IDR 1,000,000
-    And I paid IDR 400,000 in cash for "Taxi", worth 2,150 rupees
-    When I mark "Taxi" as refundable and record 1,075 rupees received
+    And I paid IDR 400,000 in cash for "Taxi", worth 2,120 rupees
+    When I mark "Taxi" as refundable and record 1,060 rupees received
     Then "Taxi" has a net cost of IDR 200,000
     And Trip cash shows IDR 800,000 with a "Refund received" line of +IDR 200,000 for "Taxi"
     And "Left to spend" does not change

@@ -193,20 +193,73 @@ struct TripRefundTests {
         #expect(try g.app.pendingRefunds().items.isEmpty)
     }
 
-    @Test func cashAndFriendPaidTripExpensesCannotBeMarkedRefundable() throws {
+    @Test func aCashTripExpenseIPaidCanBeMarkedRefundableWithoutMovingTheLedgerEntry() throws {
         let g = try goa()
+        try cardExpense(g, "Hotel", rupees: 3_000)
         let taxi = try g.app.addTripExpense(g.trip.id, NewTripExpense(
-            description: "Taxi", amount: .rupees(600), paidWith: .cash, split: .equal([.me])
+            description: "Taxi", date: day("2026-10-12"), amount: .rupees(600), paidWith: .cash, split: .equal([.me])
         ))
+        let ledgerBefore = try ledgerEntry(g.app, named: "Goa weekend expenses", in: october)
+
+        try g.app.markTripExpenseRefundable(taxi.id)
+
+        #expect(try reloaded(g.app, g.trip.id, taxi.id).refund == .pending)
+        #expect(try g.app.pendingRefunds().items.map(\.title) == ["Goa weekend · Taxi"])
+        #expect(try g.app.pendingRefunds().stillToCome == .rupees(600))
+        #expect(try ledgerEntry(g.app, named: "Goa weekend expenses", in: october) == ledgerBefore)
+    }
+
+    @Test func aCashRefundOnAHomeCurrencyTripChangesNoCashBalanceOrLedgerEntry() throws {
+        let g = try goa()
+        try cardExpense(g, "Hotel", rupees: 3_000)
+        let taxi = try g.app.addTripExpense(g.trip.id, NewTripExpense(
+            description: "Taxi", date: day("2026-10-12"), amount: .rupees(600), paidWith: .cash, split: .equal([.me])
+        ))
+        let ledgerBefore = try ledgerEntry(g.app, named: "Goa weekend expenses", in: october)
+
+        try g.app.markTripExpenseRefundable(taxi.id)
+        try g.app.recordTripExpenseReceived(taxi.id, .rupees(600))
+
+        #expect(try reloaded(g.app, g.trip.id, taxi.id).netAmount(in: g.trip) == .zero)
+        #expect(try g.app.tripSummary(g.trip.id).cash.lines.isEmpty)
+        #expect(try ledgerEntry(g.app, named: "Goa weekend expenses", in: october) == ledgerBefore)
+    }
+
+    @Test func aCashRefundOnAForeignTripComesBackIntoTripCashAndUndoTakesItOut() throws {
+        let b = try bali()
+        try b.app.setTripCash(b.trip.id, to: .rupees(1_000_000))
+        let taxi = try b.app.addTripExpense(b.trip.id, NewTripExpense(
+            description: "Taxi", date: day("2026-10-12"), amount: .rupees(400_000), paidWith: .cash, split: .equal([.me])
+        ))
+        let ledgerBefore = try ledgerEntry(b.app, named: "Bali trip expenses", in: october)
+
+        try b.app.markTripExpenseRefundable(taxi.id)
+        try b.app.recordTripExpenseReceived(taxi.id, .rupees(1_060))
+
+        let summary = try b.summary()
+        #expect(summary.expenses.first { $0.id == taxi.id }?.netAmount(in: b.trip) == .rupees(200_000))
+        #expect(summary.cash.balance == .rupees(800_000))
+        let refundLine = summary.cash.lines.first { $0.kind == .refundReceived }
+        #expect(refundLine?.kind == .refundReceived)
+        #expect(refundLine?.amount == .rupees(200_000))
+        #expect(refundLine?.description == "Refund received: Taxi")
+        #expect(try ledgerEntry(b.app, named: "Bali trip expenses", in: october) == ledgerBefore)
+
+        try b.app.undoTripExpenseSettlement(taxi.id)
+
+        #expect(try b.summary().cash.balance == .rupees(600_000))
+        #expect(!(try b.summary().cash.lines.contains { $0.kind == .refundReceived }))
+    }
+
+    @Test func aTripExpenseAFriendPaidCannotBeMarkedRefundable() throws {
+        let g = try goa()
         let lunch = try g.app.addTripExpense(g.trip.id, NewTripExpense(
             description: "Lunch", amount: .rupees(1_000), paidBy: .person(g.ana.id), split: .equal([.me, .person(g.ana.id)])
         ))
 
-        let cashError = #expect(throws: RefundError.self) { try g.app.markTripExpenseRefundable(taxi.id) }
-        #expect(cashError?.message == "Cash expenses can't be refunded.")
+        let error = #expect(throws: RefundError.self) { try g.app.markTripExpenseRefundable(lunch.id) }
 
-        let friendError = #expect(throws: RefundError.self) { try g.app.markTripExpenseRefundable(lunch.id) }
-        #expect(friendError?.message == "Only expenses you paid for can be refunded.")
+        #expect(error?.message == "Only expenses you paid for can be refunded.")
     }
 
     @Test func invalidRefundTransitionsAndAmountsAreRefused() throws {
@@ -234,10 +287,10 @@ struct TripRefundTests {
         try g.app.markTripExpenseRefundable(ferry.id)
         try g.app.recordTripExpenseReceived(ferry.id, .rupees(900))
 
-        let toCash = #expect(throws: RefundError.self) {
-            try g.app.updateTripExpense(ferry.id, NewTripExpense(description: "Ferry", amount: .rupees(1_200), paidWith: .cash, split: .equal([.me])))
-        }
-        #expect(toCash?.message == "Unmark it as refundable first. Cash expenses can't be refunded.")
+        let toCash = try g.app.updateTripExpense(ferry.id, NewTripExpense(
+            description: "Ferry", amount: .rupees(1_200), paidWith: .cash, split: .equal([.me])
+        ))
+        #expect(toCash.refund == .settled(received: .rupees(900)))
 
         let toFriend = #expect(throws: RefundError.self) {
             try g.app.updateTripExpense(ferry.id, NewTripExpense(

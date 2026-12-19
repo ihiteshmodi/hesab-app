@@ -128,29 +128,53 @@ struct RefundTests {
         #expect(pending.stillToCome == .zero)
     }
 
-    @Test func aCashExpenseCannotBeMarkedRefundable() throws {
+    @Test func aCashExpenseCanBeMarkedRefundable() throws {
         let app = try makeApp()
         let chai = try add(app, 500, named: "Chai", paidWith: .cash)
 
-        let error = #expect(throws: RefundError.self) { try app.markRefundable(chai.id!) }
+        try app.markRefundable(chai.id!)
 
-        #expect(error?.message == "Cash expenses can't be refunded.")
-        #expect(try current(app, chai).refund == .notRefundable)
+        #expect(try current(app, chai).refund == .pending)
+        let pending = try app.pendingRefunds()
+        #expect(pending.expenses.map(\.description) == ["Chai"])
+        #expect(pending.stillToCome == .rupees(500))
     }
 
-    @Test func aRefundableExpenseCannotBeSwitchedToCash() throws {
+    @Test func pendingCashAndCardRefundsAreListedTogether() throws {
+        let app = try makeApp()
+        let chai = try add(app, 500, named: "Chai", paidWith: .cash)
+        let order = try add(app, 600)
+        try app.markRefundable(chai.id!)
+        try app.markRefundable(order.id!)
+
+        #expect(try app.monthBudget().pendingRefundsEverywhere == PendingRefundTotal(count: 2, stillToCome: .rupees(1_100)))
+        #expect(try app.pendingRefunds().stillToCome == .rupees(1_100))
+    }
+
+    @Test func aCashRefundCannotExceedTheAmountAndLeavesCashAlone() throws {
+        let app = try makeApp()
+        try app.setCashInHand(to: .rupees(1_000))
+        let chai = try add(app, 500, named: "Chai", paidWith: .cash)
+        try app.markRefundable(chai.id!)
+
+        let error = #expect(throws: RefundError.self) { try app.recordReceived(chai.id!, .rupees(600)) }
+
+        #expect(error?.message == "Received can't be more than 500")
+        #expect(try app.cashInHand().balance == .rupees(500))
+    }
+
+    @Test func aSettledRefundSwitchedToCashStaysSettledAndFollowsTheNewMethod() throws {
         let app = try makeApp()
         let order = try add(app, 500)
         try app.markRefundable(order.id!)
+        try app.recordReceived(order.id!, .rupees(300))
 
-        let error = #expect(throws: RefundError.self) {
-            try app.updateExpense(order.id!, NewExpense(
-                description: "Order", amount: .rupees(500), category: "Shopping - Wants", paymentMethod: .cash
-            ))
-        }
+        try app.updateExpense(order.id!, NewExpense(
+            description: "Order", amount: .rupees(500), category: "Shopping - Wants", paymentMethod: .cash
+        ))
 
-        #expect(error?.message == "Unmark it as refundable first. Cash expenses can't be refunded.")
-        #expect(try current(app, order).paymentMethod == .upi)
+        #expect(try current(app, order).refund == .settled(received: .rupees(300)))
+        #expect(try app.cashInHand().lines.contains { $0.kind == .refundReceived && $0.amount == .rupees(300) })
     }
 
     @Test func editingAnExpenseKeepsItsRefundState() throws {

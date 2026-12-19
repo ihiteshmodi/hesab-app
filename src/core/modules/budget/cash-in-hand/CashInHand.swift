@@ -1,5 +1,5 @@
 public struct CashLine: Equatable, Sendable {
-    public enum Kind: Sendable { case withdrawalKept, adjustment, borrowed, repaid, expense }
+    public enum Kind: Sendable { case withdrawalKept, adjustment, borrowed, repaid, expense, refundReceived }
 
     public let kind: Kind
     public let date: CalendarDate
@@ -23,14 +23,17 @@ public struct CashInHand: Equatable, Sendable {
             let kind: CashLine.Kind; let date: CalendarDate; let description: String; let amount: Money; let id: Int64
             var adjustmentID: Int64? = nil
         }
-        var movements: [Movement] = expenses.compactMap { expense in
+        var movements: [Movement] = expenses.flatMap { expense -> [Movement] in
             if expense.keptAsCash {
-                return Movement(kind: .withdrawalKept, date: expense.date, description: expense.description, amount: expense.amount, id: expense.id ?? 0)
+                return [Movement(kind: .withdrawalKept, date: expense.date, description: expense.description, amount: expense.amount, id: expense.id ?? 0)]
             }
-            if expense.paymentMethod.source == .cash {
-                return Movement(kind: .expense, date: expense.date, description: expense.description, amount: .zero - expense.amount, id: expense.id ?? 0)
+            guard expense.paymentMethod.source == .cash else { return [] }
+            var lines = [Movement(kind: .expense, date: expense.date, description: expense.description, amount: .zero - expense.amount, id: expense.id ?? 0)]
+            // No refund date is stored, so the cash comes back on the expense's own date.
+            if case .settled(let received) = expense.refund, received > .zero {
+                lines.append(Movement(kind: .refundReceived, date: expense.date, description: "Refund received: \(expense.description)", amount: received, id: expense.id ?? 0))
             }
-            return nil
+            return lines
         }
         movements += adjustments.map {
             Movement(kind: .adjustment, date: $0.date, description: $0.note, amount: $0.amount, id: $0.id, adjustmentID: $0.editable ? $0.id : nil)
@@ -48,6 +51,7 @@ public struct CashInHand: Equatable, Sendable {
             case .withdrawalKept: 0
             case .adjustment, .borrowed: 1
             case .repaid, .expense: 2
+            case .refundReceived: 3
             }
         }
         movements.sort { ($0.date, rank($0.kind), $0.id) < ($1.date, rank($1.kind), $1.id) }
