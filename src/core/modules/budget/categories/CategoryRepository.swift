@@ -1,7 +1,10 @@
 import GRDB
 
-/// The category lists, and the expense text that refers to them by name.
+/// The category lists, and the text on other entries that refers to them by name.
 final class CategoryRepository: Sendable {
+    /// Every table that files its rows under a category by name.
+    private static let filedTables = ["expense", "bill", "trip", "trip_expense", "trip_plan_item"]
+
     private let database: AppDatabase
 
     init(database: AppDatabase) {
@@ -63,8 +66,9 @@ final class CategoryRepository: Sendable {
         let old = try parent(id).name
         try database.writer.write { db in
             try db.execute(sql: "UPDATE category SET name = ? WHERE id = ?", arguments: [name, id])
-            try db.execute(sql: "UPDATE expense SET category = ? WHERE category = ?", arguments: [name, old])
-            try db.execute(sql: "UPDATE bill SET category = ? WHERE category = ?", arguments: [name, old])
+            for table in Self.filedTables {
+                try db.execute(sql: "UPDATE \(table) SET category = ? WHERE category = ?", arguments: [name, old])
+            }
         }
     }
 
@@ -72,30 +76,26 @@ final class CategoryRepository: Sendable {
         let (parentName, old) = try owner(of: id)
         try database.writer.write { db in
             try db.execute(sql: "UPDATE sub_category SET name = ? WHERE id = ?", arguments: [name, id])
-            try db.execute(
-                sql: "UPDATE expense SET sub_category = ? WHERE category = ? AND sub_category = ?",
-                arguments: [name, parentName, old]
-            )
-            try db.execute(
-                sql: "UPDATE bill SET sub_category = ? WHERE category = ? AND sub_category = ?",
-                arguments: [name, parentName, old]
-            )
+            try Self.refile(db, from: (parentName, old), to: (parentName, name))
         }
     }
 
     func merge(_ id: Int64, into targetID: Int64) throws {
-        let (fromParent, fromName) = try owner(of: id)
-        let (toParent, toName) = try owner(of: targetID)
+        let from = try owner(of: id)
+        let to = try owner(of: targetID)
         try database.writer.write { db in
-            try db.execute(
-                sql: "UPDATE expense SET category = ?, sub_category = ? WHERE category = ? AND sub_category = ?",
-                arguments: [toParent, toName, fromParent, fromName]
-            )
-            try db.execute(
-                sql: "UPDATE bill SET category = ?, sub_category = ? WHERE category = ? AND sub_category = ?",
-                arguments: [toParent, toName, fromParent, fromName]
-            )
+            try Self.refile(db, from: from, to: to)
             try db.execute(sql: "DELETE FROM sub_category WHERE id = ?", arguments: [id])
+        }
+    }
+
+    /// Bills and trips may hold a sub-category in other capitals than the saved one, so it is matched without case.
+    private static func refile(_ db: Database, from: (parent: String, name: String), to: (parent: String, name: String)) throws {
+        for table in filedTables {
+            try db.execute(
+                sql: "UPDATE \(table) SET category = ?, sub_category = ? WHERE category = ? AND sub_category = ? COLLATE NOCASE",
+                arguments: [to.parent, to.name, from.parent, from.name]
+            )
         }
     }
 
@@ -109,12 +109,21 @@ final class CategoryRepository: Sendable {
         try database.writer.write { db in try db.execute(sql: "DELETE FROM sub_category WHERE id = ?", arguments: [id]) }
     }
 
-    func expenseCount(parent name: String) throws -> Int {
-        try count("SELECT COUNT(*) FROM expense WHERE category = ?", [name])
-    }
-
-    func expenseCount(parent: String, sub: String) throws -> Int {
-        try count("SELECT COUNT(*) FROM expense WHERE category = ? AND sub_category = ?", [parent, sub])
+    func use(parent: String, sub: String? = nil) throws -> CategoryUse {
+        try database.writer.read { db in
+            func count(_ table: String) throws -> Int {
+                guard let sub else {
+                    return try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM \(table) WHERE category = ?", arguments: [parent]) ?? 0
+                }
+                return try Int.fetchOne(
+                    db, sql: "SELECT COUNT(*) FROM \(table) WHERE category = ? AND sub_category = ? COLLATE NOCASE", arguments: [parent, sub]
+                ) ?? 0
+            }
+            return CategoryUse(
+                expenses: try count("expense"), bills: try count("bill"), trips: try count("trip"),
+                tripExpenses: try count("trip_expense"), planItems: try count("trip_plan_item")
+            )
+        }
     }
 
     /// Newest use first, each pair once.
@@ -172,10 +181,6 @@ final class CategoryRepository: Sendable {
                 """, arguments: [subID]) else { throw CategoryError.notFound(subID) }
             return (row["parent"], row["sub"])
         }
-    }
-
-    private func count(_ sql: String, _ arguments: [String]) throws -> Int {
-        try database.writer.read { try Int.fetchOne($0, sql: sql, arguments: StatementArguments(arguments)) ?? 0 }
     }
 
     private func choice(_ sql: String, _ arguments: [String]) throws -> CategoryChoice? {

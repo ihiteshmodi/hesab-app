@@ -37,12 +37,23 @@ public struct CategoryChoice: Hashable, Sendable {
     public let subCategory: String
 }
 
+/// How many entries are filed under a category or sub-category, by kind.
+public struct CategoryUse: Equatable, Sendable {
+    public let expenses: Int
+    public let bills: Int
+    public let trips: Int
+    public let tripExpenses: Int
+    public let planItems: Int
+
+    public var total: Int { expenses + bills + trips + tripExpenses + planItems }
+}
+
 public enum CategoryError: Error, Equatable, Sendable {
     case nameMissing
     case nameTaken(String)
     case subCategoryTaken(parent: String, existing: String)
     case notFound(Int64)
-    case inUse(name: String, count: Int, isParent: Bool)
+    case inUse(name: String, use: CategoryUse, isParent: Bool)
 
     public var message: String {
         switch self {
@@ -50,8 +61,14 @@ public enum CategoryError: Error, Equatable, Sendable {
         case .nameTaken(let name): "A category called \(name) already exists"
         case .subCategoryTaken(let parent, let existing): "\(parent) already has an \(existing)"
         case .notFound: "That category no longer exists."
-        case .inUse(let name, let count, let isParent):
-            "\(count) expense\(count == 1 ? " uses" : "s use") \(name). Move them to another \(isParent ? "category" : "sub-category") first."
+        case .inUse(let name, let use, let isParent):
+            "\(Self.users(use)) \(name). Move them to another \(isParent ? "category" : "sub-category") first."
         }
+    }
+
+    private static func users(_ use: CategoryUse) -> String {
+        let one = use.total == 1
+        if use.total == use.expenses { return "\(use.total) expense\(one ? " uses" : "s use")" }
+        return "\(use.total) \(one ? "entry uses" : "entries use")"
     }
 }

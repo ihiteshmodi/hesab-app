@@ -78,8 +78,8 @@ public struct DeleteCategory: Sendable {
 
     public func callAsFunction(_ id: Int64) throws {
         let parent = try categories.parent(id)
-        let used = try categories.expenseCount(parent: parent.name)
-        guard used == 0 else { throw CategoryError.inUse(name: parent.name, count: used, isParent: true) }
+        let used = try categories.use(parent: parent.name)
+        guard used.total == 0 else { throw CategoryError.inUse(name: parent.name, use: used, isParent: true) }
         try categories.deleteParent(id)
     }
 }
@@ -89,8 +89,8 @@ public struct DeleteSubCategory: Sendable {
 
     public func callAsFunction(_ id: Int64) throws {
         let (parentName, name) = try categories.owner(of: id)
-        let used = try categories.expenseCount(parent: parentName, sub: name)
-        guard used == 0 else { throw CategoryError.inUse(name: name, count: used, isParent: false) }
+        let used = try categories.use(parent: parentName, sub: name)
+        guard used.total == 0 else { throw CategoryError.inUse(name: name, use: used, isParent: false) }
         try categories.deleteSub(id)
     }
 }

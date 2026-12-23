@@ -253,4 +253,84 @@ struct CategoryTests {
 
         #expect(try parent(app, "Shopping - Needs").subCategories.count == before)
     }
+
+    // MARK: bills and trips (scenarios in move-sub-category.feature)
+
+    enum Holder: CaseIterable {
+        case bill, trip, tripExpense, tripPlanItem
+    }
+
+    @discardableResult
+    private func file(_ app: BudgetApp, _ holder: Holder, category: String, sub: String) throws -> Trip? {
+        if holder == .bill {
+            try app.addBill(NewBill(name: "Wardrobe", amount: .rupees(100), category: category, subCategory: sub, dueDate: day("2026-11-01")))
+            return nil
+        }
+        let ofTrip = holder == .trip
+        let trip = try app.createTrip(NewTrip(name: "Goa", category: ofTrip ? category : "Fuel", subCategory: ofTrip ? sub : ""))
+        if holder == .tripExpense {
+            try app.addTripExpense(trip.id, NewTripExpense(
+                description: "Shirt", date: day("2026-10-12"), amount: .rupees(100), split: .equal([.me]), category: category, subCategory: sub
+            ))
+        }
+        if holder == .tripPlanItem {
+            try app.addTripPlanItem(trip.id, NewTripPlanItem(description: "Jacket", amount: .rupees(100), category: category, subCategory: sub))
+        }
+        return trip
+    }
+
+    /// "Category / Sub-category" of every bill, trip, trip expense and plan item.
+    private func filedUnder(_ app: BudgetApp, _ holder: Holder) throws -> [String] {
+        let summaries = try app.trips().map { try app.tripSummary($0.trip.id) }
+        switch holder {
+        case .bill: return try app.bills().map { "\($0.bill.category) / \($0.bill.subCategory)" }
+        case .trip: return summaries.map { "\($0.trip.category) / \($0.trip.subCategory)" }
+        case .tripExpense: return summaries.flatMap(\.expenses).map { "\($0.category) / \($0.subCategory)" }
+        case .tripPlanItem: return summaries.flatMap(\.plan.items).map { "\($0.category) / \($0.subCategory)" }
+        }
+    }
+
+    @Test(arguments: Holder.allCases)
+    func renamingASubCategoryAndItsCategoryReachesBillsAndTrips(holder: Holder) throws {
+        let app = try makeApp()
+        try file(app, holder, category: "Lifestyle", sub: "Vacation")
+
+        try app.renameSubCategory(try sub(app, "Lifestyle", "Vacation").id, "Holidays")
+        try app.renameCategory(try parent(app, "Lifestyle").id, "Leisure")
+
+        #expect(try filedUnder(app, holder) == ["Leisure / Holidays"])
+    }
+
+    @Test(arguments: Holder.allCases)
+    func mergingSubCategoriesReachesBillsAndTrips(holder: Holder) throws {
+        let app = try makeApp()
+        let cab = try app.addSubCategory(try parent(app, "Transport").id, "Cab")
+        try file(app, holder, category: "Transport", sub: "Cab")
+
+        try app.mergeSubCategories(cab.id, into: try sub(app, "Transport", "Ride share").id)
+
+        #expect(try filedUnder(app, holder) == ["Transport / Ride share"])
+    }
+
+    @Test(arguments: Holder.allCases)
+    func aSubCategoryUsedOnlyByABillOrATripCannotBeDeleted(holder: Holder) throws {
+        let app = try makeApp()
+        try file(app, holder, category: "Lifestyle", sub: "Clothing")
+        let clothing = try sub(app, "Lifestyle", "Clothing")
+
+        let error = #expect(throws: CategoryError.self) { try app.deleteSubCategory(clothing.id) }
+
+        #expect(error?.message == "1 entry uses Clothing. Move them to another sub-category first.")
+        #expect(try sub(app, "Lifestyle", "Clothing").id == clothing.id)
+    }
+
+    @Test func aCategoryUsedByExpensesAndOtherEntriesCountsThemAll() throws {
+        let app = try makeApp()
+        try spend(app, category: "Personal")
+        try file(app, .bill, category: "Personal", sub: "")
+
+        let error = #expect(throws: CategoryError.self) { try app.deleteCategory(try parent(app, "Personal").id) }
+
+        #expect(error?.message == "2 entries use Personal. Move them to another category first.")
+    }
 }
