@@ -54,6 +54,7 @@ struct TripPlanPane: View {
 
     private var trip: Trip { summary.trip }
     private var plan: TripPlan { summary.plan }
+    private var list: TripPlanList { summary.planList(hidingRefunded: model.preferences.hideRefunded) }
     private var windowDays: Int { model.preferences.upcomingWindowDays }
 
     var body: some View {
@@ -64,6 +65,7 @@ struct TripPlanPane: View {
                 .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("startTripButton")
         }
+        HideRefundedButton(model: model, count: list.refundedCount)
         items
         itinerary
         if !plan.categoryProgress.isEmpty, !trip.isPlanning {
@@ -182,11 +184,13 @@ struct TripPlanPane: View {
             if plan.items.isEmpty {
                 Text("Nothing planned yet. Add flights, stay, clothes and the rest with the + button.")
                     .foregroundStyle(Theme.secondary).rowPadding()
+            } else if list.rows.isEmpty {
+                Text("All entries are refunded.").foregroundStyle(Theme.secondary).rowPadding()
             }
-            ForEach(plan.items, id: \.id) { item in
+            ForEach(list.rows, id: \.item.id) { row in
                 VStack(alignment: .leading, spacing: 0) {
-                    itemRow(item)
-                    ForEach(item.payments, id: \.id) { part in partRow(item, part) }
+                    itemRow(row.item)
+                    ForEach(row.shownParts, id: \.id) { part in partRow(row.item, part) }
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("planItemRow")
@@ -320,9 +324,9 @@ struct TripPlanPane: View {
 
     /// Every leg of the journey in date order, across all items.
     @ViewBuilder private var itinerary: some View {
-        if !plan.itinerary.isEmpty {
+        if !list.itinerary.isEmpty {
             CardGroup(header: "Travel", footer: "Tap a leg to change it.") {
-                ForEach(plan.itinerary, id: \.id) { leg in
+                ForEach(list.itinerary, id: \.id) { leg in
                     Button { entry = .editLeg(leg) } label: { LegRow(leg: leg, isRefunded: plan.isRefunded(leg)) }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("itineraryLeg")
@@ -333,7 +337,7 @@ struct TripPlanPane: View {
 
     private var footer: String? {
         if trip.isPlanning { return "Nothing here touches Left to spend until you start the trip and tick things as paid." }
-        return plan.items.isEmpty ? nil : "Tick an item or a part when you pay for it. It becomes a trip expense and leaves Left to spend."
+        return list.rows.isEmpty ? nil : "Tick an item or a part when you pay for it. It becomes a trip expense and leaves Left to spend."
     }
 
     private func tap(_ item: TripPlanItem) {
@@ -342,6 +346,23 @@ struct TripPlanPane: View {
 
     private func tapPart(_ item: TripPlanItem, _ part: TripPlanPayment) {
         if part.isPaid { unticking = .part(part.id) } else { entry = .payPart(item, part) }
+    }
+}
+
+/// Offered above a trip list only when it holds something fully refunded; one remembered choice for every trip.
+struct HideRefundedButton: View {
+    let model: BudgetViewModel
+    let count: Int
+
+    var body: some View {
+        if count > 0 {
+            Button(model.preferences.hideRefunded ? "Show refunded (\(count))" : "Hide refunded") {
+                model.updatePreferences { $0.hideRefunded.toggle() }
+            }
+            .buttonStyle(AddPillStyle())
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .accessibilityIdentifier("hideRefundedButton")
+        }
     }
 }
 

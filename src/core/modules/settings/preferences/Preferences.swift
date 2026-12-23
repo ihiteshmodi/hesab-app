@@ -17,6 +17,8 @@ public struct Preferences: Equatable, Sendable {
     public var includeCashAndLedgerInSpent = false
     public var hideBalances = false
     public var appLock = false
+    /// Leaves fully refunded entries out of every trip's Expenses and Plan lists.
+    public var hideRefunded = false
     public var homeCurrency = "INR"
     /// The currency new expenses start in while travelling; nil means the home currency.
     public var spendingIn: String?
@@ -38,6 +40,7 @@ public struct Preferences: Equatable, Sendable {
         includeCashAndLedgerInSpent = bool("include_cash_and_ledger_in_spent", includeCashAndLedgerInSpent)
         hideBalances = bool("hide_balances", hideBalances)
         appLock = bool("app_lock", appLock)
+        hideRefunded = bool("hide_refunded", hideRefunded)
         homeCurrency = stored["home_currency"] ?? homeCurrency
         spendingIn = stored["spending_in"].flatMap { $0.isEmpty ? nil : $0 }
     }
@@ -56,6 +59,7 @@ public struct Preferences: Equatable, Sendable {
             "include_cash_and_ledger_in_spent": includeCashAndLedgerInSpent ? "1" : "0",
             "hide_balances": hideBalances ? "1" : "0",
             "app_lock": appLock ? "1" : "0",
+            "hide_refunded": hideRefunded ? "1" : "0",
             "home_currency": homeCurrency,
             "spending_in": spendingIn ?? "",
         ]

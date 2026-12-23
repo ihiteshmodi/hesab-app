@@ -140,11 +140,15 @@ struct TripDetailScreen: View {
                     .accessibilityIdentifier("tripLedgerAmount")
             }
         }
-        CardGroup(footer: summary.expenses.isEmpty ? nil : "Touch and hold an expense to delete it.") {
+        let list = summary.expenseList(hidingRefunded: model.preferences.hideRefunded)
+        HideRefundedButton(model: model, count: list.refundedCount)
+        CardGroup(footer: list.shown.isEmpty ? nil : "Touch and hold an expense to delete it.") {
             if summary.expenses.isEmpty {
                 Text("No expenses yet. Add one with the + button.").foregroundStyle(Theme.secondary).rowPadding()
+            } else if list.shown.isEmpty {
+                Text("All entries are refunded.").foregroundStyle(Theme.secondary).rowPadding()
             }
-            ForEach(summary.expenses, id: \.id) { expense in
+            ForEach(list.shown, id: \.id) { expense in
                 NavigationLink {
                     TripExpenseDetailScreen(model: model, tripID: tripID, expenseID: expense.id) { entry = .expense($0) }
                 } label: {
