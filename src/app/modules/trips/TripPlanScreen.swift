@@ -207,18 +207,19 @@ struct TripPlanPane: View {
         case .pending:
             return ("Refund pending", .orange, true)
         case .settled:
-            let net = expense.netAmount(in: trip)
-            return (net == .zero ? "Refunded" : "Paid · Net \(model.tripText(net, trip))", Theme.green, false)
+            if expense.isFullyRefunded(in: trip) { return ("Refunded", Theme.secondary, false) }
+            return ("Paid · Net \(model.tripText(expense.netAmount(in: trip), trip))", Theme.green, false)
         }
     }
 
     private func itemRow(_ item: TripPlanItem) -> some View {
         let linked = item.payments.isEmpty ? paidExpense(item.paidExpenseID) : nil
         let status = item.isPaid && item.payments.isEmpty ? paidStatus(linked) : nil
+        let refunded = plan.refundedItemIDs.contains(item.id)
         return HStack(spacing: 12) {
             if !trip.isPlanning {
                 if item.payments.isEmpty {
-                    tick(isPaid: item.isPaid) { tap(item) }
+                    tick(isPaid: item.isPaid, refunded: refunded) { tap(item) }
                 } else {
                     // Each part has its own tick; this keeps the item's name lined up with the other rows.
                     Image(systemName: "circle").font(.title3).hidden().accessibilityHidden(true)
@@ -227,10 +228,10 @@ struct TripPlanPane: View {
             Button { entry = .editItem(item) } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(item.description)
-                        Text(subtitle(item, statusText: status?.text))
+                        Text(item.description).foregroundStyle(refunded ? Theme.secondary : .primary)
+                        Text(subtitle(item, statusText: refunded ? "Refunded" : status?.text))
                             .font(.footnote)
-                            .foregroundStyle(status?.color ?? (item.isPaid ? Theme.green : Theme.secondary))
+                            .foregroundStyle(refunded ? Theme.secondary : status?.color ?? (item.isPaid ? Theme.green : Theme.secondary))
                         if item.payments.isEmpty, !item.isPaid, let due = item.dueDate, !trip.isPlanning {
                             let label = dueText(due, windowDays: windowDays)
                             Text(label.text).font(.footnote).foregroundStyle(label.urgent ? Theme.red : Theme.secondary)
@@ -240,13 +241,19 @@ struct TripPlanPane: View {
                     Spacer()
                     HStack(spacing: 6) {
                         if status?.pending == true { StatusPill(text: "Pending", tone: .orange) }
-                        Text(model.tripText(item.amount, trip)).monospacedDigit()
+                        price(item.amount, refunded: refunded)
                     }
                 }
             }
             .buttonStyle(.plain)
         }
         .rowPadding()
+    }
+
+    private func price(_ amount: Money, refunded: Bool) -> some View {
+        Text(model.tripText(amount, trip)).monospacedDigit()
+            .strikethrough(refunded)
+            .foregroundStyle(refunded ? Theme.secondary : .primary)
     }
 
     private func subtitle(_ item: TripPlanItem, statusText: String?) -> String {
@@ -265,8 +272,9 @@ struct TripPlanPane: View {
     private func partRow(_ item: TripPlanItem, _ part: TripPlanPayment) -> some View {
         let linked = paidExpense(part.paidExpenseID)
         let status = part.isPaid ? paidStatus(linked) : nil
+        let refunded = plan.refundedPartIDs.contains(part.id)
         return HStack(spacing: 12) {
-            if !trip.isPlanning { tick(isPaid: part.isPaid) { tapPart(item, part) } }
+            if !trip.isPlanning { tick(isPaid: part.isPaid, refunded: refunded) { tapPart(item, part) } }
             Button {
                 if let expenseID = part.paidExpenseID {
                     entry = .paidExpense(expenseID)
@@ -276,7 +284,7 @@ struct TripPlanPane: View {
             } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(part.label.isEmpty ? "Part" : part.label)
+                        Text(part.label.isEmpty ? "Part" : part.label).foregroundStyle(refunded ? Theme.secondary : .primary)
                         if let status {
                             Text(status.text).font(.footnote).foregroundStyle(status.color)
                         } else if let due = part.dueDate {
@@ -289,7 +297,7 @@ struct TripPlanPane: View {
                     Spacer()
                     HStack(spacing: 6) {
                         if status?.pending == true { StatusPill(text: "Pending", tone: .orange) }
-                        Text(model.tripText(part.amount, trip)).monospacedDigit().font(.system(size: 15.5))
+                        price(part.amount, refunded: refunded).font(.system(size: 15.5))
                     }
                 }
             }
@@ -300,10 +308,10 @@ struct TripPlanPane: View {
         .accessibilityIdentifier("planPartRow")
     }
 
-    private func tick(isPaid: Bool, action: @escaping () -> Void) -> some View {
+    private func tick(isPaid: Bool, refunded: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: isPaid ? "checkmark.circle.fill" : "circle").font(.title3)
-                .foregroundStyle(isPaid ? Theme.green : Theme.secondary)
+                .foregroundStyle(isPaid && !refunded ? Theme.green : Theme.secondary)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(isPaid ? "Paid" : "Not paid")
@@ -315,7 +323,7 @@ struct TripPlanPane: View {
         if !plan.itinerary.isEmpty {
             CardGroup(header: "Travel", footer: "Tap a leg to change it.") {
                 ForEach(plan.itinerary, id: \.id) { leg in
-                    Button { entry = .editLeg(leg) } label: { LegRow(leg: leg) }
+                    Button { entry = .editLeg(leg) } label: { LegRow(leg: leg, isRefunded: plan.isRefunded(leg)) }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("itineraryLeg")
                 }
@@ -340,17 +348,22 @@ struct TripPlanPane: View {
 /// One leg: when, from where to where, and on what.
 struct LegRow: View {
     let leg: TripLeg
+    var isRefunded = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: Self.icon(leg.mode)).font(.title3).foregroundStyle(Theme.blue).frame(width: 26)
+            Image(systemName: Self.icon(leg.mode)).font(.title3).foregroundStyle(isRefunded ? Theme.secondary : Theme.blue).frame(width: 26)
             VStack(alignment: .leading, spacing: 2) {
-                Text(route).font(.system(size: 16, weight: .semibold))
+                Text(route).font(.system(size: 16, weight: .semibold)).foregroundStyle(isRefunded ? Theme.secondary : .primary)
                 Text(when).font(.footnote).foregroundStyle(Theme.secondary)
                 if !carrier.isEmpty { Text(carrier).font(.footnote).foregroundStyle(Theme.secondary) }
             }
             Spacer()
-            StatusPill(text: leg.isBooked ? "Booked" : "Planned", tone: leg.isBooked ? .green : .grey)
+            if isRefunded {
+                StatusPill(text: "Refunded", tone: .grey)
+            } else {
+                StatusPill(text: leg.isBooked ? "Booked" : "Planned", tone: leg.isBooked ? .green : .grey)
+            }
         }
         .rowPadding()
         .accessibilityElement(children: .combine)

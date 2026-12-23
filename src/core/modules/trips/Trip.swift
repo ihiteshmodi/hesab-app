@@ -413,7 +413,7 @@ public struct PlanItemPayment: Sendable {
 public struct TripPlan: Equatable, Sendable {
     /// Oldest first.
     public let items: [TripPlanItem]
-    /// Every item at its estimate, in the trip currency.
+    /// Every item at its estimate, or at what was lost once money came back on it, in the trip currency.
     public let plannedTotal: Money
     public let plannedTotalHome: Money
     /// Estimates of the items not paid yet.
@@ -423,12 +423,17 @@ public struct TripPlan: Equatable, Sendable {
     public let paidTotal: Money
     /// Every leg of the journey, earliest first; legs with no date come last.
     public let itinerary: [TripLeg]
-    /// Estimates by tag, largest first.
+    /// Counted amounts by tag, largest first; tags that come to nothing are left out.
     public let byTag: [TagSpend]
-    /// Estimates by main category, largest first; items with none are together under a blank name.
+    /// Counted amounts by main category, largest first; items with none are together under a blank name.
     public let byCategory: [CategorySpend]
     /// Planned against really spent in each category, the bigger of the two first. Empty when nothing is planned.
     public let categoryProgress: [CategoryProgress]
+    /// Items whose money all came back (every part, for an item paid in parts).
+    public let refundedItemIDs: Set<Int64>
+    public let refundedPartIDs: Set<Int64>
+
+    public func isRefunded(_ leg: TripLeg) -> Bool { refundedItemIDs.contains(leg.itemID) }
 }
 
 public struct TripSettlement: Equatable, Sendable {
@@ -560,7 +565,7 @@ public struct TripSummary: Equatable, Sendable {
 
     /// Shown beside "net cost so far" on the Trips list once a trip has started and has a plan: what is not paid yet.
     public var stillToPay: Money? {
-        !trip.isPlanning && plan.plannedTotal > .zero ? plan.pendingTotal : nil
+        !trip.isPlanning && !plan.items.isEmpty ? plan.pendingTotal : nil
     }
 }
 

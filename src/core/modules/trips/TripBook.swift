@@ -17,6 +17,9 @@ public extension TripExpense {
         return nil
     }
 
+    /// The money came back and the expense costs nothing.
+    func isFullyRefunded(in trip: Trip) -> Bool { settledAmount != nil && netAmount(in: trip) == .zero }
+
     /// The refund received, re-expressed when an edit moves the expense between cash abroad and everything else.
     func refundReceived(convertedToTripCurrency toTrip: Bool, in trip: Trip) -> Money? {
         guard let received = settledAmount else { return nil }
@@ -204,30 +207,59 @@ struct TripBook {
         return totals.map { CategorySpend(category: $0.key, amount: $0.value) }.sorted { ($1.amount, $0.category) < ($0.amount, $1.category) }
     }
 
-    private func progress() -> [CategoryProgress] {
+    private func progress(planned amounts: [(category: String, amount: Money)]) -> [CategoryProgress] {
         guard !planItems.isEmpty else { return [] }
-        let planned = Dictionary(uniqueKeysWithValues: Self.byCategory(planItems.map { ($0.category, $0.amount) }).map { ($0.category, $0.amount) })
+        let planned = Dictionary(uniqueKeysWithValues: Self.byCategory(amounts).map { ($0.category, $0.amount) })
         let spent = Dictionary(uniqueKeysWithValues: Self.byCategory(expenses.map { ($0.category, $0.netAmount(in: trip)) }).map { ($0.category, $0.amount) })
         return Set(planned.keys).union(spent.keys)
             .map { CategoryProgress(category: $0, planned: planned[$0] ?? .zero, spent: spent[$0] ?? .zero) }
+            .filter { $0.planned != .zero || $0.spent != .zero }
             .sorted { (max($1.planned, $1.spent), $0.category) < (max($0.planned, $0.spent), $1.category) }
+    }
+
+    private func expense(_ id: Int64?) -> TripExpense? {
+        id.flatMap { id in expenses.first { $0.id == id } }
+    }
+
+    /// The estimate, until money comes back: from then on the price really paid less the refund.
+    private func counted(_ estimate: Money, paidBy expenseID: Int64?) -> Money {
+        guard let paid = expense(expenseID), let received = paid.settledAmount, received > .zero else { return estimate }
+        return paid.netAmount(in: trip)
+    }
+
+    private func counted(_ item: TripPlanItem) -> Money {
+        guard !item.payments.isEmpty else { return counted(item.amount, paidBy: item.paidExpenseID) }
+        return item.payments.reduce(.zero) { $0 + counted($1.amount, paidBy: $1.paidExpenseID) }
+    }
+
+    private func isRefunded(_ expenseID: Int64?) -> Bool {
+        expense(expenseID)?.isFullyRefunded(in: trip) ?? false
+    }
+
+    private func isRefunded(_ item: TripPlanItem) -> Bool {
+        item.payments.isEmpty ? isRefunded(item.paidExpenseID) : item.payments.allSatisfy { isRefunded($0.paidExpenseID) }
     }
 
     func plan() -> TripPlan {
         let pending = planItems.reduce(Money.zero) { $0 + $1.pendingAmount }
-        let planned = planItems.reduce(Money.zero) { $0 + $1.amount }
-        let paid = planItems.flatMap(\.paidExpenseIDs).compactMap { id in expenses.first { $0.id == id }?.netAmount(in: trip) }
-            .reduce(Money.zero) { $0 + $1 }
+        let amounts = planItems.map { (item: $0, amount: counted($0)) }
+        let planned = amounts.reduce(Money.zero) { $0 + $1.amount }
+        let paid = planItems.flatMap(\.paidExpenseIDs).compactMap { expense($0)?.netAmount(in: trip) }.reduce(Money.zero) { $0 + $1 }
         var byTag: [String: Money] = [:]
-        for item in planItems { byTag[item.tag, default: .zero] = byTag[item.tag, default: .zero] + item.amount }
+        for entry in amounts { byTag[entry.item.tag, default: .zero] = byTag[entry.item.tag, default: .zero] + entry.amount }
+        let categoryAmounts = amounts.map { (category: $0.item.category, amount: $0.amount) }
         return TripPlan(
             items: planItems, plannedTotal: planned, plannedTotalHome: homeValue(planned), pendingTotal: pending,
             pendingTotalHome: homeValue(pending), paidTotal: paid,
             itinerary: planItems.flatMap(\.legs).sorted {
                 ($0.departure ?? CalendarDate.farFuture, $0.departureMinutes ?? 0, $0.id) < ($1.departure ?? CalendarDate.farFuture, $1.departureMinutes ?? 0, $1.id)
             },
-            byTag: byTag.map { TagSpend(tag: $0.key, amount: $0.value) }.sorted { ($1.amount, $0.tag) < ($0.amount, $1.tag) },
-            byCategory: Self.byCategory(planItems.map { ($0.category, $0.amount) }), categoryProgress: progress()
+            byTag: byTag.filter { $0.value != .zero }.map { TagSpend(tag: $0.key, amount: $0.value) }
+                .sorted { ($1.amount, $0.tag) < ($0.amount, $1.tag) },
+            byCategory: Self.byCategory(categoryAmounts).filter { $0.amount != .zero },
+            categoryProgress: progress(planned: categoryAmounts),
+            refundedItemIDs: Set(planItems.filter { isRefunded($0) }.map(\.id)),
+            refundedPartIDs: Set(planItems.flatMap(\.payments).filter { isRefunded($0.paidExpenseID) }.map(\.id))
         )
     }
 
