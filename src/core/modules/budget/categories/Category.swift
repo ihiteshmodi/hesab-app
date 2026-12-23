@@ -48,6 +48,45 @@ public struct CategoryUse: Equatable, Sendable {
     public var total: Int { expenses + bills + trips + tripExpenses + planItems }
 }
 
+/// What moving a sub-category to another category will change, worked out before anything is touched.
+public struct SubCategoryMove: Equatable, Sendable {
+    public let name: String
+    public let from: String
+    public let to: String
+    /// The target's spelling when it already has this sub-category, so the two will be combined.
+    public let combinesWith: String?
+    public let use: CategoryUse
+    /// Net of refunds, as reports count it.
+    public let expenseTotal: Money
+
+    public var message: String {
+        func counted(_ count: Int, _ one: String, _ many: String, _ detail: String = "") -> String? {
+            count == 0 ? nil : "\(count) \(count == 1 ? one : many)\(detail)"
+        }
+        let moving = [
+            counted(use.expenses, "expense", "expenses", " (\(IndianMoneyFormat.string(expenseTotal)))"),
+            counted(use.bills, "bill", "bills"),
+            counted(use.trips, "trip", "trips"),
+            counted(use.tripExpenses, "trip entry", "trip entries"),
+            counted(use.planItems, "plan item", "plan items"),
+        ].compactMap { $0 }
+        var lines = [
+            moving.isEmpty
+                ? "Nothing is filed under it, so only the sub-category moves to \(to)."
+                : "\(Self.listed(moving)) will move to \(to).",
+        ]
+        if let combinesWith { lines.append("\(to) already has \(combinesWith), so the two will be combined.") }
+        lines.append("This cannot be undone.")
+        return lines.joined(separator: "\n")
+    }
+
+    /// "a", "a and b", "a, b and c".
+    private static func listed(_ items: [String]) -> String {
+        guard let last = items.last, items.count > 1 else { return items.joined() }
+        return "\(items.dropLast().joined(separator: ", ")) and \(last)"
+    }
+}
+
 public enum CategoryError: Error, Equatable, Sendable {
     case nameMissing
     case nameTaken(String)

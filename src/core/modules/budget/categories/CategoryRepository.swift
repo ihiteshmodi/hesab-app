@@ -89,6 +89,24 @@ final class CategoryRepository: Sendable {
         }
     }
 
+    func move(_ id: Int64, to parent: CategoryNode) throws {
+        let from = try owner(of: id)
+        try database.writer.write { db in
+            try db.execute(sql: "UPDATE sub_category SET category_id = ? WHERE id = ?", arguments: [parent.id, id])
+            try Self.refile(db, from: from, to: (parent.name, from.name))
+        }
+    }
+
+    /// What the expenses under a sub-category cost after refunds.
+    func expenseTotal(parent: String, sub: String) throws -> Money {
+        try database.writer.read { db in
+            Money(paise: try Int.fetchOne(db, sql: """
+                SELECT SUM(amount_paise - CASE refund_state WHEN 'settled' THEN received_paise ELSE 0 END)
+                FROM expense WHERE category = ? AND sub_category = ? COLLATE NOCASE
+                """, arguments: [parent, sub]) ?? 0)
+        }
+    }
+
     /// Bills and trips may hold a sub-category in other capitals than the saved one, so it is matched without case.
     private static func refile(_ db: Database, from: (parent: String, name: String), to: (parent: String, name: String)) throws {
         for table in filedTables {

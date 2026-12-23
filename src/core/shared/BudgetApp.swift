@@ -54,6 +54,8 @@ public final class BudgetApp: Sendable {
     public let renameCategory: RenameCategory
     public let renameSubCategory: RenameSubCategory
     public let mergeSubCategories: MergeSubCategories
+    public let previewSubCategoryMove: PreviewSubCategoryMove
+    public let moveSubCategory: MoveSubCategory
     public let deleteCategory: DeleteCategory
     public let deleteSubCategory: DeleteSubCategory
     public let recentCategories: GetRecentCategories
@@ -240,6 +242,8 @@ public final class BudgetApp: Sendable {
         renameCategory = RenameCategory(categories: categoryBook)
         renameSubCategory = RenameSubCategory(categories: categoryBook)
         mergeSubCategories = MergeSubCategories(categories: categoryBook)
+        previewSubCategoryMove = PreviewSubCategoryMove(categories: categoryBook)
+        moveSubCategory = MoveSubCategory(categories: categoryBook)
         deleteCategory = DeleteCategory(categories: categoryBook)
         deleteSubCategory = DeleteSubCategory(categories: categoryBook)
         recentCategories = GetRecentCategories(categories: categoryBook)

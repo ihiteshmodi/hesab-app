@@ -73,6 +73,43 @@ public struct MergeSubCategories: Sendable {
     }
 }
 
+/// Where a sub-category would go. Its own category is refused: it would otherwise be combined with itself and lost.
+private func destination(
+    _ categories: CategoryRepository, _ id: Int64, _ parentID: Int64
+) throws -> (from: String, name: String, target: CategoryNode, existing: SubCategoryNode?) {
+    let (from, name) = try categories.owner(of: id)
+    let target = try categories.parent(parentID)
+    guard target.name != from else { throw CategoryError.subCategoryTaken(parent: from, existing: name) }
+    return (from, name, target, target.subCategories.first { $0.name.lowercased() == name.lowercased() })
+}
+
+public struct PreviewSubCategoryMove: Sendable {
+    let categories: CategoryRepository
+
+    public func callAsFunction(_ id: Int64, to parentID: Int64) throws -> SubCategoryMove {
+        let move = try destination(categories, id, parentID)
+        return SubCategoryMove(
+            name: move.name, from: move.from, to: move.target.name, combinesWith: move.existing?.name,
+            use: try categories.use(parent: move.from, sub: move.name),
+            expenseTotal: try categories.expenseTotal(parent: move.from, sub: move.name)
+        )
+    }
+}
+
+public struct MoveSubCategory: Sendable {
+    let categories: CategoryRepository
+
+    /// Everything filed under `id` follows it, taking the target's spelling when the target already has the name.
+    public func callAsFunction(_ id: Int64, to parentID: Int64) throws {
+        let move = try destination(categories, id, parentID)
+        if let existing = move.existing {
+            try categories.merge(id, into: existing.id)
+            return
+        }
+        try categories.move(id, to: move.target)
+    }
+}
+
 public struct DeleteCategory: Sendable {
     let categories: CategoryRepository
 

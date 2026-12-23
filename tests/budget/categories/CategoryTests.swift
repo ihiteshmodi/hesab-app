@@ -333,4 +333,134 @@ struct CategoryTests {
 
         #expect(error?.message == "2 entries use Personal. Move them to another category first.")
     }
+
+    // MARK: moving a sub-category (move-sub-category.feature)
+
+    private func move(_ app: BudgetApp, _ name: String, from: String = "Lifestyle", to: String = "Personal") throws {
+        try app.moveSubCategory(try sub(app, from, name).id, to: try parent(app, to).id)
+    }
+
+    private func preview(_ app: BudgetApp, _ name: String, from: String = "Lifestyle", to: String = "Personal") throws -> SubCategoryMove {
+        try app.previewSubCategoryMove(try sub(app, from, name).id, to: try parent(app, to).id)
+    }
+
+    private func subNames(_ app: BudgetApp, _ name: String) throws -> [String] {
+        try parent(app, name).subCategories.map(\.name)
+    }
+
+    @Test func movingIntoACategoryThatHasTheSameSubCategoryCombinesThem() throws {
+        let app = try makeApp()
+        try app.addSubCategory(try parent(app, "Personal").id, "Clothing")
+        try app.addIncome(NewIncome(date: day("2026-10-01"), kind: .salary, amount: .rupees(10_000)))
+        try spend(app, "Shoes", category: "Lifestyle", sub: "Clothing")
+        try spend(app, "Coat", category: "Lifestyle", sub: "Clothing", date: "2026-09-12")
+        try file(app, .tripExpense, category: "Lifestyle", sub: "Clothing")
+        try file(app, .tripExpense, category: "Personal", sub: "Clothing")
+        let leftBefore = try app.monthBudget().leftToSpend
+
+        try move(app, "Clothing")
+
+        #expect(try filedUnder(app, .tripExpense) == ["Personal / Clothing", "Personal / Clothing"])
+        let september = try app.monthBudget(for: .init(year: 2026, month: 9)).expenses
+        #expect(september.map { "\($0.category) / \($0.subCategory ?? "")" } == ["Personal / Clothing"])
+        #expect(september.map(\.amount) == [.rupees(100)])
+        #expect(try subNames(app, "Lifestyle").contains("Clothing") == false)
+        #expect(try subNames(app, "Personal") == ["Clothing"])
+        #expect(try app.monthBudget().leftToSpend == leftBefore)
+    }
+
+    @Test func movingIntoACategoryWithoutThatSubCategoryKeepsTheName() throws {
+        let app = try makeApp()
+        try spend(app, category: "Lifestyle", sub: "Rented Clothing & Accesories")
+
+        try move(app, "Rented Clothing & Accesories")
+
+        #expect(try subNames(app, "Personal") == ["Rented Clothing & Accesories"])
+        #expect(try subNames(app, "Lifestyle").contains("Rented Clothing & Accesories") == false)
+        #expect(try app.monthBudget(for: .init(year: 2026, month: 10)).expenses.map(\.category) == ["Personal"])
+    }
+
+    @Test(arguments: Holder.allCases)
+    func movingTakesBillsAndTripsAlong(holder: Holder) throws {
+        let app = try makeApp()
+        try file(app, holder, category: "Lifestyle", sub: "Clothing")
+
+        try move(app, "Clothing")
+
+        #expect(try filedUnder(app, holder) == ["Personal / Clothing"])
+    }
+
+    @Test func namesThatDifferOnlyInCapitalsAreCombinedUnderTheTargetsSpelling() throws {
+        let app = try makeApp()
+        try app.addSubCategory(try parent(app, "Personal").id, "clothing")
+        try spend(app, category: "Lifestyle", sub: "Clothing")
+
+        try move(app, "Clothing")
+
+        #expect(try app.monthBudget(for: .init(year: 2026, month: 10)).expenses.map(\.subCategory) == ["clothing"])
+        #expect(try subNames(app, "Personal") == ["clothing"])
+    }
+
+    @Test func thePreviewCountsWhatWillMoveNetOfRefunds() throws {
+        let app = try makeApp()
+        try app.addSubCategory(try parent(app, "Personal").id, "Clothing")
+        try spend(app, "Shoes", category: "Lifestyle", sub: "Clothing")
+        let jacket = try spend(app, "Jacket", category: "Lifestyle", sub: "Clothing")
+        try app.markRefundable(jacket.id!)
+        try app.recordReceived(jacket.id!, .rupees(40))
+        try file(app, .bill, category: "Lifestyle", sub: "Clothing")
+        try file(app, .tripPlanItem, category: "Lifestyle", sub: "Clothing")
+
+        let preview = try preview(app, "Clothing")
+
+        #expect(preview.use == CategoryUse(expenses: 2, bills: 1, trips: 0, tripExpenses: 0, planItems: 1))
+        #expect(preview.expenseTotal == .rupees(160))
+        #expect(preview.combinesWith == "Clothing")
+        #expect(preview.message == """
+            2 expenses (₹160.00), 1 bill and 1 plan item will move to Personal.
+            Personal already has Clothing, so the two will be combined.
+            This cannot be undone.
+            """)
+    }
+
+    @Test func thePreviewNamesTripsAndTripEntries() throws {
+        let app = try makeApp()
+        try file(app, .trip, category: "Lifestyle", sub: "Clothing")
+        try file(app, .tripExpense, category: "Lifestyle", sub: "Clothing")
+
+        #expect(try preview(app, "Clothing").message == """
+            1 trip and 1 trip entry will move to Personal.
+            This cannot be undone.
+            """)
+    }
+
+    @Test func thePreviewOfAnUnusedSubCategorySaysOnlyItMoves() throws {
+        let app = try makeApp()
+
+        #expect(try preview(app, "Clothing").message == """
+            Nothing is filed under it, so only the sub-category moves to Personal.
+            This cannot be undone.
+            """)
+    }
+
+    @Test func previewingChangesNothing() throws {
+        let app = try makeApp()
+        try app.addSubCategory(try parent(app, "Personal").id, "Clothing")
+        try spend(app, category: "Lifestyle", sub: "Clothing")
+
+        _ = try preview(app, "Clothing")
+
+        #expect(try app.monthBudget(for: .init(year: 2026, month: 10)).expenses.map(\.category) == ["Lifestyle"])
+        #expect(try subNames(app, "Lifestyle").contains("Clothing"))
+        #expect(try subNames(app, "Personal") == ["Clothing"])
+    }
+
+    @Test func aSubCategoryCannotBeMovedIntoItsOwnCategory() throws {
+        let app = try makeApp()
+
+        #expect(throws: CategoryError.subCategoryTaken(parent: "Lifestyle", existing: "Clothing")) {
+            try move(app, "Clothing", to: "Lifestyle")
+        }
+        #expect(try subNames(app, "Lifestyle").contains("Clothing"))
+    }
 }

@@ -149,6 +149,8 @@ final class BudgetViewModel {
     func renameCategory(_ id: Int64, to name: String) -> String? { run { try app.renameCategory(id, name) } }
     func renameSubCategory(_ id: Int64, to name: String) -> String? { run { try app.renameSubCategory(id, name) } }
     func mergeSubCategories(_ id: Int64, into target: Int64) -> String? { run { try app.mergeSubCategories(id, into: target) } }
+    func previewSubCategoryMove(_ id: Int64, to parentID: Int64) -> SubCategoryMove? { try? app.previewSubCategoryMove(id, to: parentID) }
+    func moveSubCategory(_ id: Int64, to parentID: Int64) -> String? { run { try app.moveSubCategory(id, to: parentID) } }
     func deleteCategory(_ id: Int64) -> String? { run { try app.deleteCategory(id) } }
     func deleteSubCategory(_ id: Int64) -> String? { run { try app.deleteSubCategory(id) } }
 

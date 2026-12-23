@@ -37,10 +37,18 @@ struct CategoriesScreen: View {
         }
     }
 
+    private struct Moving: Identifiable {
+        let sub: SubCategoryNode
+        let parentID: Int64
+
+        var id: Int64 { sub.id }
+    }
+
     @State private var prompt: Prompt?
     @State private var promptText = ""
     @State private var mergeSource: SubCategoryNode?
     @State private var mergeChoices: [SubCategoryNode] = []
+    @State private var moving: Moving?
     @State private var search = ""
     @State private var errorMessage: String?
 
@@ -79,6 +87,9 @@ struct CategoriesScreen: View {
                                             mergeSource = sub
                                             mergeChoices = parent.subCategories.filter { $0.id != sub.id }
                                         }
+                                        Button("Move to category…", systemImage: "folder") {
+                                            moving = Moving(sub: sub, parentID: parent.id)
+                                        }
                                     }
                             }
                         }
@@ -86,7 +97,7 @@ struct CategoriesScreen: View {
                 }
             }
             if !visible.isEmpty {
-                Text("Touch and hold a sub-category to rename, merge or delete it.")
+                Text("Touch and hold a sub-category to rename, merge, move or delete it.")
                     .font(.footnote).foregroundStyle(Theme.secondary).padding(.horizontal, 18)
             }
         }
@@ -102,6 +113,9 @@ struct CategoriesScreen: View {
             TextField("Name", text: $promptText).accessibilityIdentifier("categoryNameField")
             Button("Save") { submit() }.accessibilityIdentifier("saveCategoryButton")
             Button("Cancel", role: .cancel) {}
+        }
+        .sheet(item: $moving) { moving in
+            MoveSubCategorySheet(model: model, sub: moving.sub, currentParentID: moving.parentID) { errorMessage = $0 }
         }
         .confirmationDialog(
             "Merge \(mergeSource?.name ?? "") into", isPresented: Binding(
@@ -140,6 +154,56 @@ struct CategoriesScreen: View {
         case .addSub(let parent): errorMessage = model.addSubCategory(parent.id, name: promptText)
         case .renameCategory(let node): errorMessage = model.renameCategory(node.id, to: promptText)
         case .renameSub(let node): errorMessage = model.renameSubCategory(node.id, to: promptText)
+        }
+    }
+}
+
+/// Picks the category a sub-category moves to, then says what will change before doing it.
+private struct MoveSubCategorySheet: View {
+    private struct Confirmation {
+        let targetID: Int64
+        let move: SubCategoryMove
+    }
+
+    let model: BudgetViewModel
+    let sub: SubCategoryNode
+    let currentParentID: Int64
+    let onMoved: (String?) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmation: Confirmation?
+
+    var body: some View {
+        NavigationStack {
+            CardScreen {
+                CardGroup {
+                    ForEach(model.categories.filter { $0.id != currentParentID }, id: \.id) { target in
+                        Button {
+                            confirmation = model.previewSubCategoryMove(sub.id, to: target.id).map { Confirmation(targetID: target.id, move: $0) }
+                        } label: {
+                            Text(target.name).rowPadding()
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("moveTargetRow")
+                    }
+                }
+            }
+            .cardNavigation("Move \(sub.name) to")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            .alert(
+                "Move \(sub.name) to \(confirmation?.move.to ?? "")?",
+                isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
+                presenting: confirmation
+            ) { confirmation in
+                Button("Move") {
+                    onMoved(model.moveSubCategory(sub.id, to: confirmation.targetID))
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { confirmation in
+                Text(confirmation.move.message)
+            }
         }
     }
 }
